@@ -1,0 +1,15 @@
+{
+  // Type-checks the Cloudflare Worker entrypoint against the Workers runtime types.
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "allowImportingTsExtensions": true,
+    "noEmit": true,
+    "strict": true,
+    "skipLibCheck": true,
+    "lib": ["ES2022"],
+    "types": ["@cloudflare/workers-types", "@types/node"]
+  },
+  "files": ["src/worker.ts"]
+}

@@ -1,0 +1,106 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import TeamLine from '../../components/TeamLine.astro';
+import { record, fmt } from '../../lib/awards.ts';
+import { all } from '../../lib/db.ts';
+import { leagueData, careers, headToHead, publicDataVisible, ordinal, ppg } from '../../lib/league.ts';
+import { winPct } from '../../lib/playoffs.ts';
+
+const visible = publicDataVisible(Astro.locals.user);
+const data = leagueData();
+const career = visible ? careers(data).find((c) => c.manager.id === Astro.params.id) : undefined;
+if (!career) return new Response(null, { status: 404, statusText: 'Manager not found' });
+
+const m = career.manager;
+const h2h = headToHead(data, m);
+const finished = data.finishedSeasons;
+const lastPlace = new Map<number, number>();
+for (const t of data.teams) if (t.final_rank) lastPlace.set(t.season, Math.max(lastPlace.get(t.season) ?? 0, t.final_rank));
+const mine = new Set(m.teams.map((t) => `${t.season}|${t.team_key}`));
+const bestWeeks = all<any>('SELECT * FROM matchups ORDER BY points DESC')
+  .filter((r) => mine.has(`${r.season}|${r.team_key}`)).slice(0, 5);
+const teamName = (season: number, key: string) => data.teams.find((t) => t.season === season && t.team_key === key)?.name ?? key;
+const latest = m.teams[0];
+---
+
+<Layout title={m.name} description={`${m.name}: career record, titles and head-to-head history.`}>
+  <section class="hero flex items-center gap-6 flex-wrap">
+    {latest.logo_url ? <img src={latest.logo_url} alt="" class="size-24 rounded-2xl" referrerpolicy="no-referrer" /> : null}
+    <div>
+      <p class="label"><a href="/managers">Managers</a> · {career.years[0]}{career.years[1] !== career.years[0] ? `–${career.years[1]}` : ''}</p>
+      <h1 class="!mb-2">{m.name}</h1>
+      <p class="!mb-0">{career.titles.length ? `${career.titles.length}× champion (${career.titles.join(', ')}). ` : ''}Currently managing {latest.name}.</p>
+    </div>
+  </section>
+
+  <div class="grid g4">
+    <div class="card stat"><div class="label">Titles</div><div class="num gold">{career.titles.length}</div><span class="muted text-sm">{career.runnerUps.length} runner-up finish{career.runnerUps.length === 1 ? '' : 'es'}</span></div>
+    <div class="card stat"><div class="label">Regular season</div><div class="num !text-3xl">{record(career)}</div><span class="muted text-sm">{fmt(winPct(career) * 100, 1)}% wins</span></div>
+    <div class="card stat"><div class="label">Playoffs</div><div class="num !text-3xl">{career.playoffs.length}<span class="muted text-xl"> / {career.seasons}</span></div><span class="muted text-sm">{career.playoffWins}-{career.playoffLosses} in playoff games</span></div>
+    <div class="card stat"><div class="label">Points per game</div><div class="num !text-3xl">{fmt(ppg(career), 1)}</div><span class="muted text-sm">{career.bestFinish ? `Best finish: ${ordinal(career.bestFinish)}` : ''}{career.sackos.length ? ` · ${career.sackos.length} Sacko${career.sackos.length > 1 ? 's' : ''}` : ''}</span></div>
+  </div>
+
+  <h2 class="mt-12">Season by season</h2>
+  <div class="card table-wrap !p-0">
+    <table>
+      <thead><tr><th>Season</th><th>Team</th><th class="n">Record</th><th class="n">PF</th><th class="n">PA</th><th class="n">Seed</th><th class="n">Finish</th></tr></thead>
+      <tbody>
+        {m.teams.map((t) => (
+          <tr>
+            <td><a href={`/seasons/${t.season}`}>{t.season}</a></td>
+            <td><TeamLine size="sm" name={t.name} logo={t.logo_url} /></td>
+            <td class="n">{record(t)}</td>
+            <td class="n">{fmt(t.pf, 1)}</td>
+            <td class="n">{fmt(t.pa, 1)}</td>
+            <td class="n muted">{t.playoff_seed ?? '—'}</td>
+            <td class="n">
+              {!finished.has(t.season) ? <span class="muted">In progress</span>
+                : t.final_rank === 1 ? <span class="gold font-bold">🏆 Champion</span>
+                : t.final_rank && t.final_rank === lastPlace.get(t.season) ? <span class="neg">💩 Sacko</span>
+                : t.final_rank ? ordinal(t.final_rank) : '—'}
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+
+  {h2h.length > 0 && (
+    <>
+      <h2 class="mt-12">Head to head</h2>
+      <div class="card table-wrap !p-0">
+        <table>
+          <thead><tr><th>Opponent</th><th class="n">Record</th><th class="n">Win %</th><th class="n">PF</th><th class="n">PA</th><th class="n">Playoffs</th><th class="n">Last meeting</th></tr></thead>
+          <tbody>
+            {h2h.map((h) => (
+              <tr>
+                <td><a href={`/managers/${h.opponent.id}`} class="text-ink font-semibold">{h.opponent.name}</a></td>
+                <td class:list={['n font-semibold', h.wins > h.losses ? 'pos' : h.wins < h.losses ? 'neg' : '']}>{record(h)}</td>
+                <td class="n">{fmt(winPct(h) * 100, 0)}%</td>
+                <td class="n">{fmt(h.pf, 1)}</td>
+                <td class="n">{fmt(h.pa, 1)}</td>
+                <td class="n muted">{h.playoffWins + h.playoffLosses ? `${h.playoffWins}-${h.playoffLosses}` : '—'}</td>
+                <td class="n muted">{h.last ? `${h.last.points > h.last.opp ? 'W' : h.last.points < h.last.opp ? 'L' : 'T'} ${fmt(h.last.points, 1)}–${fmt(h.last.opp, 1)} · ${h.last.season} Wk ${h.last.week}` : '—'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
+  )}
+
+  {bestWeeks.length > 0 && (
+    <>
+      <h2 class="mt-12">Biggest weeks</h2>
+      <div class="grid g3">
+        {bestWeeks.map((r) => (
+          <div class="card flat">
+            <div class="label">{r.season} · Week {r.week}{r.is_playoffs ? ' · Playoffs' : ''}</div>
+            <div class="font-serif font-bold text-3xl text-primary my-1">{fmt(r.points, 2)}</div>
+            <div class="muted text-sm">{teamName(r.season, r.team_key)} {r.points > r.opp_points ? 'beat' : 'lost to'} {teamName(r.season, r.opp_key)} ({fmt(r.opp_points, 2)})</div>
+          </div>
+        ))}
+      </div>
+    </>
+  )}
+</Layout>

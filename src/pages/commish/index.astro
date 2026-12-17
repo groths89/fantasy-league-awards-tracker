@@ -1,0 +1,222 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import Empty from '../../components/Empty.astro';
+import { all, get, getSetting } from '../../lib/db.ts';
+import { resolveSeason, getAwardResults, getThresholds, ensureAwards, ensureNominees, CATEGORIES } from '../../lib/awards.ts';
+import { lastSync } from '../../lib/sync.ts';
+import { isConnected, yahooConfigured } from '../../lib/yahoo.ts';
+
+const season = resolveSeason(Astro.url.searchParams.get('season'));
+const msg = Astro.url.searchParams.get('msg');
+const err = Astro.url.searchParams.get('err');
+const th = getThresholds();
+const ballot = getSetting<{ published: boolean; closes: string | null }>('ballot', { published: false, closes: null });
+const leagueKey = getSetting<string | null>('league_key', null) ?? '';
+const sync = lastSync();
+const audit = all<any>('SELECT * FROM audit_log ORDER BY id DESC LIMIT 12');
+const importedSeasons = all<any>('SELECT season, is_finished FROM seasons ORDER BY season DESC');
+
+let results: ReturnType<typeof getAwardResults> = [];
+let nominees: Record<number, any[]> = {};
+let voters: any[] = [];
+let sacko: any = null;
+let lastPlace: any = null;
+if (season) {
+  ensureAwards(season);
+  ensureNominees(season);
+  results = getAwardResults(season);
+  for (const n of all<any>('SELECT n.* FROM nominees n JOIN awards a ON a.id = n.award_id WHERE a.season = ? ORDER BY n.id', season)) {
+    (nominees[n.award_id] ??= []).push(n);
+  }
+  voters = all<any>('SELECT v.*, t.name, t.manager FROM voters v JOIN teams t ON t.season = v.season AND t.team_key = v.team_key WHERE v.season = ? ORDER BY t.name', season);
+  sacko = get<any>('SELECT * FROM sacko WHERE season = ?', season) ?? {};
+  lastPlace = get<any>('SELECT name, manager FROM teams WHERE season = ? ORDER BY final_rank DESC, wins ASC LIMIT 1', season);
+}
+const polls = results.filter((r) => r.award.kind === 'poll' && !r.award.archived);
+const origin = Astro.url.origin;
+const sliders = [
+  { k: 'heartbreakMargin', label: 'Heartbreak margin (pts)', min: 0.5, max: 10, step: 0.5 },
+  { k: 'benchBlunder', label: 'Bench blunder gap (pts)', min: 5, max: 60, step: 1 },
+  { k: 'flipperMin', label: 'Waiver flipper min moves', min: 5, max: 60, step: 1 },
+  { k: 'ghostCap', label: 'Ghost manager max moves', min: 0, max: 20, step: 1 },
+  { k: 'crueltyFactor', label: 'Cruelty factor (× avg)', min: 1, max: 2, step: 0.05 },
+] as const;
+---
+
+<Layout title="Commissioner Desk" {season} seasonPicker>
+  {!season ? <Empty /> : (
+    <>
+      <section class="hero">
+        <p class="label">Commissioner only · {season}</p>
+        <h1>Ballot &amp; <span class="accent">Config</span></h1>
+        <p>Run the vote, override winners, tune formulas and connect Yahoo.</p>
+      </section>
+      {msg && <div class="flash">{msg}</div>}
+      {err && <div class="flash err">{err}</div>}
+
+      <section class="grid g2">
+        <div class="card">
+          <h3>Yahoo connection</h3>
+          <p class="muted">
+            {!yahooConfigured() ? 'Missing YAHOO_CLIENT_ID / SECRET / REDIRECT_URI in .env.' : isConnected() ? 'OAuth connected.' : 'Not connected yet.'}
+            {sync && ` Last sync: ${sync.message ?? sync.status}.`}
+          </p>
+          {sync?.status === 'error' && sync.message?.includes('Yahoo API 403') && (
+            <div class="flash err">
+              Yahoo accepted the OAuth sign-in but denied Fantasy API access. This is separate from the
+              “Fantasy Sports: Read” OAuth scope. Confirm that Yahoo granted Fantasy API access to the
+              exact Client ID configured for this app in <code>YAHOO_CLIENT_ID</code>.
+              {' '}
+              <a href="https://sports.yahoo.com/developer/access/" target="_blank" rel="noopener noreferrer">
+                Review Yahoo Fantasy API access
+              </a>
+            </div>
+          )}
+          <div class="row"><a class="btn" href="/auth/yahoo?next=%2Fcommish">{isConnected() ? 'Reauthorize Yahoo' : 'Connect Yahoo'}</a></div>
+          <form method="post" action="/api/commish" style="margin-top:1rem">
+            <input type="hidden" name="season" value={season} />
+            <label>League key (e.g. 461.l.12345)<input name="league_key" value={leagueKey} placeholder="from YAHOO_LEAGUE_KEY if blank" /></label>
+            <div class="row" style="margin-top:.75rem">
+              <button name="action" value="league_key" class="ghost">Save key</button>
+              <button name="action" value="sync">Sync now</button>
+              <button name="action" value="sync_force" class="ghost">Force re-sync</button>
+            </div>
+          </form>
+          <form method="post" action="/api/commish" style="margin-top:1.25rem">
+            <input type="hidden" name="season" value={season} />
+            <h4>League history</h4>
+            <p class="muted text-sm">
+              Imports every earlier season by following Yahoo's renewal chain back from the current league
+              (standings, scores, playoffs, transactions), up to 3 seasons per click. Seasons already imported are skipped, so click again until it says none remain.
+              {importedSeasons.length > 0 && <> On file: {importedSeasons.map((s) => s.season).join(', ')}.</>}
+            </p>
+            <div class="row">
+              <button name="action" value="sync_history" class="ghost">Import league history</button>
+            </div>
+          </form>
+        </div>
+
+        <div class="card">
+          <h3>Ballot &amp; voter links</h3>
+          <form method="post" action="/api/commish">
+            <input type="hidden" name="season" value={season} />
+            <label class="row"><input type="checkbox" name="published" value="1" checked={ballot.published} /> Ballot is open</label>
+            <label>Closes at<input type="datetime-local" name="closes" value={ballot.closes ?? ''} /></label>
+            <div class="row" style="margin-top:.75rem">
+              <button name="action" value="ballot">Save ballot settings</button>
+              <button name="action" value="gen_voters" class="ghost">Generate voter links</button>
+            </div>
+          </form>
+          {voters.length > 0 && (
+            <table style="margin-top:1rem">
+              <thead><tr><th>Manager</th><th>Link</th><th></th></tr></thead>
+              <tbody>
+                {voters.map((v) => (
+                  <tr>
+                    <td>{v.name}<br /><span class="muted" style="font-size:.75rem">{v.manager}</span></td>
+                    <td><input readonly value={`${origin}/vote/${v.token}`} style="font-size:.75rem" onclick="this.select()" /></td>
+                    <td>
+                      {v.voted_at ? (
+                        <form method="post" action="/api/commish"><input type="hidden" name="season" value={season} /><input type="hidden" name="voter_id" value={v.id} /><span class="pos">Voted</span> <button class="ghost" name="action" value="reset_voter">Reset</button></form>
+                      ) : <span class="muted">Waiting</span>}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      </section>
+
+      <h2 style="margin-top:2.5rem">Poll manager</h2>
+      {polls.map((r) => (
+        <details class="card" style="margin-bottom:.75rem">
+          <summary>
+            <strong>{r.award.title}</strong>
+            <span class="muted"> · {r.totalVotes} votes</span>
+            {r.winner && <span class="gold"> · {r.source === 'override' ? 'Override: ' : 'Leading: '}{r.winner.label}</span>}
+            {!r.award.on_ballot && <span class="tag"> off ballot</span>}
+          </summary>
+          <div class="grid g2" style="margin-top:1rem">
+            <div>
+              <h4>Tally</h4>
+              {r.tallies.map((t) => <div class="row between"><span>{t.label}</span><strong>{t.votes}</strong></div>)}
+              <h4 style="margin-top:1rem">Nominees</h4>
+              {(nominees[r.award.id] ?? []).map((nm) => (
+                <form method="post" action="/api/commish" class="row between">
+                  <input type="hidden" name="season" value={season} /><input type="hidden" name="nominee_id" value={nm.id} />
+                  <span>{nm.label}</span><button class="ghost" name="action" value="remove_nominee">✕</button>
+                </form>
+              ))}
+              <form method="post" action="/api/commish" class="row" style="margin-top:.5rem">
+                <input type="hidden" name="season" value={season} /><input type="hidden" name="award_id" value={r.award.id} />
+                <input name="label" placeholder="Add nominee" required /><button name="action" value="add_nominee">Add</button>
+              </form>
+            </div>
+            <div>
+              <h4>Commissioner override</h4>
+              <form method="post" action="/api/commish">
+                <input type="hidden" name="season" value={season} /><input type="hidden" name="award_id" value={r.award.id} />
+                <label>Winner<input name="override_label" value={r.award.override_label ?? ''} placeholder="Leave empty to use votes" /></label>
+                <label>Note<input name="override_note" value={r.award.override_note ?? ''} /></label>
+                <div class="row" style="margin-top:.75rem">
+                  <button name="action" value="override">Save</button>
+                  <button class="ghost" name="action" value="toggle_ballot">{r.award.on_ballot ? 'Remove from ballot' : 'Add to ballot'}</button>
+                  {r.award.is_custom ? <button class="ghost" name="action" value="delete_award">Archive</button> : null}
+                </div>
+              </form>
+            </div>
+          </div>
+        </details>
+      ))}
+
+      <section class="grid g2" style="margin-top:2.5rem">
+        <div class="card">
+          <h3>Custom award</h3>
+          <form method="post" action="/api/commish">
+            <input type="hidden" name="season" value={season} />
+            <label>Title<input name="title" required /></label>
+            <label>Description<input name="blurb" /></label>
+            <label>Category<select name="category">{CATEGORIES.map((c) => <option selected={c === CATEGORIES[2]}>{c}</option>)}</select></label>
+            <button name="action" value="custom_award" style="margin-top:.75rem">Create award</button>
+          </form>
+        </div>
+
+        <div class="card">
+          <h3>Formula thresholds</h3>
+          <form method="post" action="/api/commish">
+            <input type="hidden" name="season" value={season} />
+            {sliders.map((x) => (
+              <label>{x.label}: <strong class="gold" data-out={x.k}>{th[x.k]}</strong>
+                <input type="range" name={x.k} min={x.min} max={x.max} step={x.step} value={th[x.k]} oninput={`this.parentElement.querySelector('[data-out]').textContent=this.value`} />
+              </label>
+            ))}
+            <button name="action" value="thresholds" style="margin-top:.75rem">Save &amp; recalculate</button>
+          </form>
+        </div>
+      </section>
+
+      <section class="grid g2" style="margin-top:1.5rem">
+        <div class="card">
+          <h3>Sacko ledger</h3>
+          <p class="muted">Last place: <strong>{lastPlace?.name ?? '—'}</strong> {lastPlace && `(${lastPlace.manager})`}</p>
+          <form method="post" action="/api/commish">
+            <input type="hidden" name="season" value={season} />
+            <label>Punishment<input name="punishment" value={sacko?.punishment ?? ''} /></label>
+            <label>Escrow / stakes<input name="escrow" value={sacko?.escrow ?? ''} /></label>
+            <label>Status<select name="status">{['pending', 'in progress', 'complete'].map((o) => <option selected={o === (sacko?.status ?? 'pending')}>{o}</option>)}</select></label>
+            <label class="row"><input type="checkbox" name="ack" checked={!!sacko?.ack} /> Acknowledged</label>
+            <label class="row"><input type="checkbox" name="proof" checked={!!sacko?.proof} /> Proof submitted</label>
+            <label class="row"><input type="checkbox" name="video" checked={!!sacko?.video} /> Video posted</label>
+            <button name="action" value="sacko" style="margin-top:.75rem">Save ledger</button>
+          </form>
+        </div>
+        <div class="card">
+          <h3>Audit log</h3>
+          {audit.length === 0 && <p class="muted">Nothing yet.</p>}
+          {audit.map((a) => <p style="margin:.4rem 0;font-size:.85rem"><span class="muted">{String(a.ts).slice(0, 16)}</span> · {a.message}</p>)}
+        </div>
+      </section>
+    </>
+  )}
+</Layout>

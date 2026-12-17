@@ -1,0 +1,161 @@
+---
+import '@fontsource/space-grotesk/400.css';
+import '@fontsource/space-grotesk/500.css';
+import '@fontsource/space-grotesk/600.css';
+import '@fontsource/space-grotesk/700.css';
+import '@fontsource/playfair-display/600.css';
+import '@fontsource/playfair-display/700.css';
+import '@fontsource/playfair-display/700-italic.css';
+import '../styles/global.css';
+import { getSeasons, resolveSeason } from '../lib/awards.ts';
+import { lastSync } from '../lib/sync.ts';
+import { isConnected } from '../lib/yahoo.ts';
+import { getSetting } from '../lib/db.ts';
+import { LEAGUE_NAME, LEAGUE_FOUNDED } from '../lib/config.ts';
+
+interface Props {
+  title: string;
+  season?: number | null;
+  bare?: boolean;
+  /** Show the season dropdown (pages scoped to one season). */
+  seasonPicker?: boolean;
+  description?: string;
+}
+const { title, bare = false, seasonPicker = false, description } = Astro.props;
+const seasons = getSeasons();
+const season = Astro.props.season ?? resolveSeason(Astro.url.searchParams.get('season'));
+const path = Astro.url.pathname;
+const sync = lastSync();
+const connected = isConnected();
+const isDemo = getSetting<boolean>('demo', false);
+const user = Astro.locals.user;
+const syncBadge = !connected
+  ? { status: 'bad', label: 'Yahoo not connected' }
+  : sync?.status === 'error'
+    ? { status: 'bad', label: 'Yahoo sync failed' }
+    : sync?.status === 'ok'
+      ? { status: 'ok', label: `Yahoo synced ${new Date(sync.finished_at ?? sync.started_at).toLocaleDateString()}` }
+      : { status: 'warn', label: 'Yahoo OAuth connected' };
+const q = seasonPicker && season ? `?season=${season}` : '';
+const publicLinks = [
+  { href: '/', label: 'Home' },
+  { href: '/playoffs', label: 'Playoff Picture' },
+  { href: '/seasons', label: 'Seasons' },
+  { href: '/managers', label: 'Managers' },
+  { href: '/records', label: 'Record Book' },
+];
+const memberLinks = user
+  ? [
+      { href: '/awards', label: 'Awards' },
+      { href: '/stats', label: 'Stat Trackers' },
+      ...(user.isCommissioner ? [{ href: '/commish', label: 'Commish' }] : []),
+    ]
+  : [];
+const active = (h: string) => (h === '/' ? path === '/' : path.startsWith(h));
+const league = LEAGUE_NAME();
+const founded = LEAGUE_FOUNDED();
+const withSeason = (href: string) => (['/playoffs', '/awards', '/stats', '/commish'].includes(href) ? href + q : href);
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="/nygl_logo.jpeg" />
+    <title>{title} · {league}</title>
+    <meta name="description" content={description ?? `${league}: champions, standings, playoff picture and league history since ${founded}.`} />
+  </head>
+  <body>
+    <header class="bg-surface-lowest border-b border-line sticky top-0 z-10">
+      <div class="max-w-[1200px] mx-auto px-4 pt-2.5 flex items-center gap-x-5 gap-y-2 flex-wrap">
+        <a class="flex items-center gap-3 text-ink hover:no-underline" href="/">
+          <img src="/nygl_logo.jpeg" alt="" width="44" height="44" class="size-11 rounded-lg" />
+          <span class="leading-tight">
+            <span class="block font-serif font-bold text-lg uppercase tracking-wide">{league}</span>
+            <span class="block mono text-gold !text-[0.6rem]">Fantasy Football · Est. {founded}</span>
+          </span>
+        </a>
+        {!bare && (
+          <nav aria-label="Main" class="order-last basis-full flex gap-1 items-center overflow-x-auto -mx-1 pb-0.5">
+            {publicLinks.map((l) => (
+              <a href={withSeason(l.href)} class:list={['navlink', { active: active(l.href) }]} aria-current={active(l.href) ? 'page' : undefined}>{l.label}</a>
+            ))}
+            {memberLinks.length > 0 && <span class="navsep" aria-hidden="true"></span>}
+            {memberLinks.map((l) => (
+              <a href={withSeason(l.href)} class:list={['navlink member', { active: active(l.href) }]} aria-current={active(l.href) ? 'page' : undefined}>{l.label}</a>
+            ))}
+          </nav>
+        )}
+        {!bare && (
+          <div class="flex items-center gap-2.5 ml-auto flex-wrap justify-end">
+            {seasonPicker && seasons.length > 0 && (
+              <form method="get" action={path}>
+                <label for="season" class="sr-only">Season</label>
+                <select id="season" name="season" onchange="this.form.submit()">
+                  {seasons.map((s) => <option value={s.season} selected={s.season === season}>{s.season} Season</option>)}
+                </select>
+              </form>
+            )}
+            {user ? (
+              <>
+                <span class:list={['badge', syncBadge.status]}>{syncBadge.label}</span>
+                <span class="muted text-sm">
+                  {user.nickname}{user.isLocalDevelopment && ' · local bypass'}
+                </span>
+                {!user.isLocalDevelopment && (
+                  <form method="post" action="/auth/logout">
+                    <button class="ghost small" type="submit">Sign out</button>
+                  </form>
+                )}
+              </>
+            ) : (
+              <a class="btn ghost small" href={`/login?next=${encodeURIComponent('/awards')}`}>Manager sign-in</a>
+            )}
+          </div>
+        )}
+      </div>
+    </header>
+    <div class="ticker bg-primary text-white text-[0.72rem] font-bold tracking-[0.12em] uppercase overflow-hidden whitespace-nowrap" aria-hidden="true">
+      <span class="ticker-text inline-block py-1.5 pl-[100%] animate-ticker">{league} &nbsp;•&nbsp; Scores and standings from Yahoo Fantasy &nbsp;•&nbsp; Glory is forever &nbsp;•&nbsp; Last place faces the Sacko</span>
+    </div>
+    {isDemo && user && (
+      <div class="flash mx-auto mt-4 w-full max-w-[1200px]" role="status">
+        <strong>Demo data only.</strong> These results are made up and visible only to signed-in members. Connect Yahoo and sync to replace them with the real league (see README → Connecting Yahoo).
+      </div>
+    )}
+    <main><slot /></main>
+    <footer class="bg-surface-lowest border-t border-line px-4 py-8">
+      <div class="max-w-[1200px] mx-auto flex items-center gap-4 flex-wrap justify-between text-outline text-sm">
+        <div class="flex items-center gap-3">
+          <img src="/nygl_logo.jpeg" alt="" class="size-10 rounded-md" />
+          <span class="font-serif text-ink text-base uppercase">{league}</span>
+        </div>
+        {isDemo ? (
+          <span>Demo data · Not provided by Yahoo Fantasy</span>
+        ) : (
+          <a
+            href="https://football.fantasysports.yahoo.com/"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="inline-flex items-center gap-2"
+          >
+            <img
+              src="https://763445962456-brand-assets.s3.us-west-2.amazonaws.com/brandwebsite/s3fs-public/Yahoo_Fantasy.svg"
+              alt="Yahoo Fantasy"
+              class="w-24 h-auto"
+            />
+            <span>Fantasy data provided by Yahoo Fantasy</span>
+          </a>
+        )}
+        <span>Not affiliated with Yahoo or the NFL</span>
+        <span class="mono text-gold">Est. {founded}</span>
+        {user && bare && (
+          <form method="post" action="/auth/logout">
+            <button class="ghost small" type="submit">Sign out</button>
+          </form>
+        )}
+      </div>
+    </footer>
+  </body>
+</html>

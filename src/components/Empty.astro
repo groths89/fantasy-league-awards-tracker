@@ -1,0 +1,19 @@
+---
+interface Props {
+  /** Public pages: explain that history appears after the first Yahoo sync, without member-only links. */
+  public?: boolean;
+}
+const { public: isPublic = false } = Astro.props;
+---
+<div class="empty card">
+  <img src="/nygl_logo.jpeg" alt="" />
+  <h2>{isPublic ? 'League history is on its way' : 'No league data yet'}</h2>
+  {isPublic ? (
+    <p class="muted">Standings, champions and records appear here once the commissioner syncs the league from Yahoo Fantasy.</p>
+  ) : (
+    <>
+      <p class="muted">Sign in with a Yahoo account that manages a team in this league. The commissioner can then sync Yahoo data.</p>
+      <a class="btn" href="/login?next=%2Fcommish">Commissioner sign-in</a>
+    </>
+  )}
+</div>

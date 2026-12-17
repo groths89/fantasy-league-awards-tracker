@@ -1,0 +1,73 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import Empty from '../../components/Empty.astro';
+import { record, fmt } from '../../lib/awards.ts';
+import { leagueData, careers, publicDataVisible } from '../../lib/league.ts';
+import { winPct } from '../../lib/playoffs.ts';
+
+const visible = publicDataVisible(Astro.locals.user);
+const data = leagueData();
+const list = visible
+  ? careers(data).sort((a, b) => b.titles.length - a.titles.length || winPct(b) - winPct(a))
+  : [];
+const current = data.seasons[0]?.season;
+const yrs = (c: (typeof list)[number]) => (c.years[0] === c.years[1] ? `${c.years[0]}` : `${c.years[0]}–${c.years[1] === current ? 'now' : c.years[1]}`);
+---
+
+<Layout title="Managers" description="Every manager in league history: titles, records and playoff appearances.">
+  {!list.length ? <Empty public /> : (
+    <>
+      <section class="hero">
+        <p class="label">{list.length} managers all-time</p>
+        <h1>The <span class="accent">Managers</span></h1>
+        <p>Career records across every season, matched by Yahoo account, so a manager's history follows them through every team rename.</p>
+      </section>
+
+      <div class="grid g3">
+        {list.map((c) => {
+          const latest = c.manager.teams[0];
+          return (
+            <a href={`/managers/${c.manager.id}`} class="card flex flex-col gap-3 text-ink hover:no-underline hover:border-primary/60 transition-colors">
+              <div class="flex items-center gap-3">
+                {latest.logo_url ? <img src={latest.logo_url} alt="" class="size-12 rounded-lg" loading="lazy" referrerpolicy="no-referrer" /> : <span class="size-12 rounded-lg bg-surface-highest grid place-items-center font-serif text-gold text-xl">{c.manager.name[0]}</span>}
+                <div class="min-w-0">
+                  <div class="font-serif font-bold text-xl leading-tight truncate">{c.manager.name}</div>
+                  <div class="muted text-sm truncate">{latest.name}</div>
+                </div>
+              </div>
+              <div class="grid grid-cols-3 gap-2 text-center">
+                <div><div class="label !text-[0.6rem]">Titles</div><div class="font-bold text-lg gold">{c.titles.length || '—'}</div></div>
+                <div><div class="label !text-[0.6rem]">Record</div><div class="font-bold">{record(c)}</div></div>
+                <div><div class="label !text-[0.6rem]">Playoffs</div><div class="font-bold">{c.playoffs.length}/{c.seasons}</div></div>
+              </div>
+              <div class="muted text-xs mt-auto">{yrs(c)} · {fmt(winPct(c) * 100, 1)}% wins{c.sackos.length ? ` · ${c.sackos.length} Sacko${c.sackos.length > 1 ? 's' : ''}` : ''}</div>
+            </a>
+          );
+        })}
+      </div>
+
+      <h2 class="mt-12">All-time ledger</h2>
+      <div class="card table-wrap !p-0">
+        <table>
+          <thead><tr><th>Manager</th><th class="n">Seasons</th><th class="n">Record</th><th class="n">Win %</th><th class="n">PF</th><th class="n">Playoffs</th><th class="n">Playoff W-L</th><th class="n">Titles</th><th class="n">Finals</th><th class="n">Sackos</th></tr></thead>
+          <tbody>
+            {list.map((c) => (
+              <tr>
+                <td><a href={`/managers/${c.manager.id}`} class="font-semibold text-ink">{c.manager.name}</a></td>
+                <td class="n">{c.seasons}</td>
+                <td class="n">{record(c)}</td>
+                <td class="n">{fmt(winPct(c) * 100, 1)}</td>
+                <td class="n">{fmt(c.pf, 0)}</td>
+                <td class="n">{c.playoffs.length}</td>
+                <td class="n">{c.playoffWins}-{c.playoffLosses}</td>
+                <td class="n gold">{c.titles.length || '—'}</td>
+                <td class="n">{c.titles.length + c.runnerUps.length || '—'}</td>
+                <td class="n neg">{c.sackos.length || '—'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
+  )}
+</Layout>

@@ -1,0 +1,125 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import TeamLine from '../../components/TeamLine.astro';
+import Bracket from '../../components/Bracket.astro';
+import { record, fmt } from '../../lib/awards.ts';
+import { getPlayoffPicture, loadGames } from '../../lib/playoffs.ts';
+import { leagueData, seasonSummaries, publicDataVisible, ordinal } from '../../lib/league.ts';
+
+const season = Number(Astro.params.season);
+const visible = publicDataVisible(Astro.locals.user);
+const data = leagueData();
+const info = data.seasons.find((s) => s.season === season);
+if (!visible || !info) return new Response(null, { status: 404, statusText: 'Season not found' });
+
+const summary = seasonSummaries(data).find((s) => s.season === season)!;
+const teams = data.teams.filter((t) => t.season === season);
+const finished = info.is_finished === 1;
+const pic = getPlayoffPicture(season);
+const seedOf = new Map(pic?.rows.map((r) => [r.team.team_key, r]) ?? []);
+const standings = [...teams].sort((a, b) =>
+  finished ? (a.final_rank ?? 99) - (b.final_rank ?? 99) : (seedOf.get(a.team_key)?.seed ?? 99) - (seedOf.get(b.team_key)?.seed ?? 99));
+const managerIds = new Map(teams.map((t) => [t.team_key, data.byTeam.get(`${season}|${t.team_key}`)?.id ?? '']));
+const byKey = new Map(teams.map((t) => [t.team_key, t]));
+
+const games = loadGames(season);
+const weeks = [...new Set(games.map((g) => g.week))].sort((a, b) => a - b);
+const latestPlayed = [...games].reverse().find((g) => g.status !== 'preevent')?.week ?? weeks[0];
+const requested = Number(Astro.url.searchParams.get('week'));
+const week = weeks.includes(requested) ? requested : latestPlayed;
+const weekGames = games.filter((g) => g.week === week);
+const prev = data.seasons.find((s) => s.season === season - 1);
+const next = data.seasons.find((s) => s.season === season + 1);
+const tieCol = teams.some((t) => t.ties > 0);
+---
+
+<Layout title={`${season} Season`} description={`${season} standings, playoff bracket and weekly results.`}>
+  <section class="hero">
+    <p class="label row">
+      {prev && <a href={`/seasons/${prev.season}`}>← {prev.season}</a>}
+      <span>{summary.leagueName || 'Season'}</span>
+      {next && <a href={`/seasons/${next.season}`}>{next.season} →</a>}
+    </p>
+    <h1>{season} <span class="accent">Season</span></h1>
+    <p>{finished ? `${summary.champion?.name ?? 'Champion'} (${summary.champion?.manager ?? '—'}) won the title.` : `In progress · Week ${info.current_week}.`} {teams.length} teams{info.playoff_start_week ? `, playoffs from week ${info.playoff_start_week}` : ''}.</p>
+    {!finished && <a class="btn" href={`/playoffs?season=${season}`}>Live playoff picture</a>}
+  </section>
+
+  {finished && summary.champion && (
+    <div class="podium mb-10">
+      {summary.runnerUp && (
+        <div class="place"><span class="label">🥈 Runner-up</span><TeamLine name={summary.runnerUp.name} logo={summary.runnerUp.logo_url} manager={summary.runnerUp.manager} managerId={managerIds.get(summary.runnerUp.team_key)} /></div>
+      )}
+      <div class="place first"><span class="text-4xl">🏆</span><span class="label">Champion</span><TeamLine size="lg" name={summary.champion.name} logo={summary.champion.logo_url} manager={summary.champion.manager} managerId={managerIds.get(summary.champion.team_key)} sub={record(summary.champion)} /></div>
+      {summary.third && (
+        <div class="place"><span class="label">🥉 Third place</span><TeamLine name={summary.third.name} logo={summary.third.logo_url} manager={summary.third.manager} managerId={managerIds.get(summary.third.team_key)} /></div>
+      )}
+    </div>
+  )}
+
+  <h2>{finished ? 'Final standings' : 'Standings'}</h2>
+  <div class="card table-wrap !p-0">
+    <table>
+      <thead>
+        <tr><th>{finished ? 'Finish' : 'Seed'}</th><th>Team</th><th class="n">W</th><th class="n">L</th>{tieCol && <th class="n">T</th>}<th class="n">PF</th><th class="n">PA</th><th class="n">Diff</th>{finished ? <th class="n">Seed</th> : <th class="n">Streak</th>}</tr>
+      </thead>
+      <tbody>
+        {standings.map((t, i) => {
+          const last = finished && i === standings.length - 1;
+          return (
+            <tr>
+              <td>{finished ? (t.final_rank ? ordinal(t.final_rank) : '—') : <span class="seed">{seedOf.get(t.team_key)?.seed}</span>}{t.final_rank === 1 && finished && ' 🏆'}{last && ' 💩'}</td>
+              <td><TeamLine size="sm" name={t.name} logo={t.logo_url} manager={t.manager} managerId={managerIds.get(t.team_key)} /></td>
+              <td class="n">{t.wins}</td><td class="n">{t.losses}</td>{tieCol && <td class="n">{t.ties}</td>}
+              <td class="n">{fmt(t.pf, 1)}</td><td class="n">{fmt(t.pa, 1)}</td>
+              <td class:list={['n', t.pf - t.pa >= 0 ? 'pos' : 'neg']}>{t.pf - t.pa >= 0 ? '+' : ''}{fmt(t.pf - t.pa, 1)}</td>
+              {finished ? <td class="n muted">{t.playoff_seed ?? '—'}</td> : <td class="n muted">{(t as any).streak ?? '—'}</td>}
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  </div>
+
+  {pic && (pic.phase !== 'regular') && (
+    <>
+      <h2 class="mt-12">Playoff bracket</h2>
+      <Bracket rounds={pic.rounds} teams={pic.teams} champion={pic.champion?.team_key} managerIds={managerIds} />
+    </>
+  )}
+
+  {weeks.length > 0 && (
+    <>
+      <h2 class="mt-12" id="results">Weekly results</h2>
+      <nav aria-label="Weeks" class="flex gap-1.5 flex-wrap mb-4">
+        {weeks.map((w) => (
+          <a class:list={['pill !px-3', { active: w === week }]} href={`?week=${w}#results`} aria-current={w === week ? 'true' : undefined}>
+            {w >= (info.playoff_start_week ?? 99) ? `P${w - info.playoff_start_week + 1}` : w}
+          </a>
+        ))}
+      </nav>
+      <p class="muted text-sm">Week {week}{week >= (info.playoff_start_week ?? 99) ? ' · Playoffs' : ''}</p>
+      <div class="grid g3">
+        {weekGames.map((g) => {
+          const sides = [{ k: g.a, p: g.aPts, o: g.bPts }, { k: g.b, p: g.bPts, o: g.aPts }];
+          return (
+            <div class="gamecard">
+              {g.isPlayoffs && <div class="label !text-[0.6rem]">{g.isConsolation ? 'Consolation' : 'Playoffs'}</div>}
+              {sides.map((s) => {
+                const t = byKey.get(s.k);
+                const final = g.status === 'postevent';
+                return (
+                  <div class:list={['side', { won: final && (s.p ?? 0) > (s.o ?? 0), lost: final && (s.p ?? 0) < (s.o ?? 0) }]}>
+                    <TeamLine size="sm" name={t?.name ?? s.k} logo={t?.logo_url} manager={t?.manager} managerId={managerIds.get(s.k)} />
+                    <span class="pts">{s.p != null ? fmt(s.p, 2) : '—'}</span>
+                  </div>
+                );
+              })}
+              {g.status !== 'postevent' && <div class="proj">{g.status === 'midevent' ? 'Live' : 'Upcoming'}</div>}
+            </div>
+          );
+        })}
+      </div>
+    </>
+  )}
+</Layout>

@@ -1,0 +1,140 @@
+---
+import Layout from '../layouts/Layout.astro';
+import Empty from '../components/Empty.astro';
+import TeamLine from '../components/TeamLine.astro';
+import { record, fmt } from '../lib/awards.ts';
+import { getPlayoffPicture } from '../lib/playoffs.ts';
+import { leagueData, seasonSummaries, careers, publicDataVisible, leagueTotals } from '../lib/league.ts';
+import { getSetting } from '../lib/db.ts';
+import { LEAGUE_NAME, LEAGUE_FOUNDED } from '../lib/config.ts';
+
+const visible = publicDataVisible(Astro.locals.user);
+const data = leagueData();
+const summaries = visible ? seasonSummaries(data) : [];
+const currentSeason = getSetting<number | null>('current_season', null) ?? summaries[0]?.season ?? null;
+const pic = visible && currentSeason ? getPlayoffPicture(currentSeason) : null;
+const reigning = summaries.find((s) => s.champion);
+const champions = summaries.filter((s) => s.champion); // newest first
+const mid = (season: number, key: string) => data.byTeam.get(`${season}|${key}`)?.id;
+const leaders = visible
+  ? careers(data).filter((c) => c.titles.length).sort((a, b) => b.titles.length - a.titles.length || a.years[0] - b.years[0]).slice(0, 5)
+  : [];
+const totals = leagueTotals();
+const league = LEAGUE_NAME();
+const founded = LEAGUE_FOUNDED();
+const phaseLabel = pic ? { regular: `Week ${pic.currentWeek} · Regular season`, playoffs: `Week ${pic.currentWeek} · Playoffs`, final: 'Season complete' }[pic.phase] : '';
+const liveGames = pic?.phase === 'playoffs' ? pic.rounds.flatMap((r) => r.games).filter((g) => g.status === 'midevent' || g.status === 'preevent') : [];
+---
+
+<Layout title="Home">
+  {!visible || !summaries.length ? <Empty public /> : (
+    <>
+      <section class="hero flex items-center gap-8 flex-wrap">
+        <img src="/nygl_logo.jpeg" alt="" class="size-28 rounded-2xl shadow-lg" />
+        <div class="flex-1 min-w-[260px]">
+          <p class="label">Est. {founded} · {totals?.seasons} season{totals?.seasons === 1 ? '' : 's'} on record</p>
+          <h1 class="!mb-3">{league}</h1>
+          <p class="!mb-0">Champions, heartbreak and the occasional Sacko. Every season of the league from Yahoo Fantasy, plus this year's race for the title.</p>
+        </div>
+      </section>
+
+      <div class="grid g2 items-stretch">
+        {pic && (
+          <a href="/playoffs" class="card hover:no-underline hover:border-primary/60 transition-colors text-ink flex flex-col gap-3">
+            <div class="row between"><span class="label">{pic.season} · {phaseLabel}</span><span class="text-primary-container text-sm font-semibold">Playoff picture →</span></div>
+            {pic.phase === 'final' && pic.champion ? (
+              <div class="flex items-center gap-4"><span class="text-4xl">🏆</span><TeamLine size="lg" name={pic.champion.name} logo={pic.champion.logo_url} manager={pic.champion.manager} sub="Champion" /></div>
+            ) : liveGames.length ? (
+              <div class="stack">
+                {liveGames.slice(0, 3).map((g) => (
+                  <div class="flex items-center gap-3 justify-between text-sm">
+                    <span class="truncate"><span class="seed">{g.top.seed}</span> {pic.teams.get(g.top.key!)?.name}</span>
+                    <span class="muted shrink-0">{g.topPts != null ? `${fmt(g.topPts, 1)} – ${fmt(g.bottomPts ?? 0, 1)}` : 'vs'}</span>
+                    <span class="truncate text-right">{pic.teams.get(g.bottom?.key!)?.name} <span class="seed">{g.bottom?.seed}</span></span>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <ol class="stack">
+                {pic.rows.slice(0, pic.spots).map((r) => (
+                  <li class="flex items-center gap-3">
+                    <span class="seed">{r.seed}</span>
+                    <span class="flex-1 min-w-0 truncate font-semibold">{r.team.name}</span>
+                    <span class="muted text-sm">{record(r.team)}</span>
+                    {r.marker && <span class:list={['marker', r.marker]}>{r.marker}</span>}
+                  </li>
+                ))}
+              </ol>
+            )}
+          </a>
+        )}
+
+        {reigning?.champion && (
+          <div class="card flex flex-col gap-3 border-gold/60 bg-gradient-to-br from-gold/10 to-navy">
+            <span class="label">Reigning champion · {reigning.season}</span>
+            <TeamLine size="lg" name={reigning.champion.name} logo={reigning.champion.logo_url} manager={reigning.champion.manager} managerId={mid(reigning.season, reigning.champion.team_key)} sub={record(reigning.champion)} />
+            <div class="muted text-sm mt-auto">
+              {reigning.runnerUp && <>Beat {reigning.runnerUp.name} ({reigning.runnerUp.manager}) in the final. </>}
+              {reigning.sacko && <>Sacko: <span class="neg">{reigning.sacko.manager}</span>.</>}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {champions.length > 0 && (
+        <>
+          <div class="section-title"><h2>Champions</h2><a href="/seasons">Every season →</a></div>
+          <div class="grid g4">
+            {champions.map((s) => (
+              <a href={`/seasons/${s.season}`} class="card flat hover:no-underline hover:border-gold/60 text-ink">
+                <div class="label">{s.season}</div>
+                <div class="font-serif font-bold text-lg leading-tight mt-1">{s.champion!.manager}</div>
+                <div class="muted text-sm truncate">{s.champion!.name}</div>
+              </a>
+            ))}
+          </div>
+        </>
+      )}
+
+      <div class="grid g2 mt-12 items-start">
+        {leaders.length > 0 && (
+          <section>
+            <div class="section-title !mt-0"><h2>Most titles</h2><a href="/managers">All managers →</a></div>
+            <div class="card !p-0 table-wrap">
+              <table>
+                <tbody>
+                  {leaders.map((c) => (
+                    <tr>
+                      <td><a href={`/managers/${c.manager.id}`} class="font-semibold text-ink">{c.manager.name}</a></td>
+                      <td class="gold">{'🏆'.repeat(c.titles.length)}</td>
+                      <td class="n muted">{c.titles.join(', ')}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        )}
+        <section>
+          <div class="section-title !mt-0"><h2>By the numbers</h2><a href="/records">Record book →</a></div>
+          <div class="grid grid-cols-2 gap-4">
+            <div class="card stat"><div class="label">Seasons</div><div class="num">{totals?.seasons ?? 0}</div></div>
+            <div class="card stat"><div class="label">Managers</div><div class="num">{data.managers.length}</div></div>
+            <div class="card stat"><div class="label">Games played</div><div class="num">{(totals?.games ?? 0).toLocaleString()}</div></div>
+            <div class="card stat"><div class="label">Points scored</div><div class="num gold">{Math.round(totals?.points ?? 0).toLocaleString()}</div></div>
+          </div>
+        </section>
+      </div>
+
+      {!Astro.locals.user && (
+        <section class="card flat mt-12 row between">
+          <div>
+            <h3 class="!mb-1">League managers</h3>
+            <p class="muted !mb-0">Sign in with your Yahoo account for the season awards, voting and stat trackers.</p>
+          </div>
+          <a class="btn" href="/login?next=%2Fawards">Manager sign-in</a>
+        </section>
+      )}
+    </>
+  )}
+</Layout>

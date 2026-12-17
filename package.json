@@ -1,0 +1,40 @@
+{
+  "name": "fantasy-league-awards-tracker",
+  "type": "module",
+  "version": "0.0.1",
+  "engines": {
+    "node": ">=22.22.0"
+  },
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview",
+    "astro": "astro",
+    "seed": "node --env-file-if-exists=.env --experimental-strip-types scripts/seed.ts",
+    "sync": "node --env-file-if-exists=.env --experimental-strip-types scripts/sync.ts",
+    "test": "node --experimental-strip-types --test",
+    "check": "astro check && tsc -p tsconfig.worker.json",
+    "tunnel": "cloudflared tunnel --url http://localhost:4321",
+    "yahoo:connect": "node --env-file-if-exists=.env --experimental-strip-types scripts/yahoo-connect.ts",
+    "build:cf": "DEPLOY_TARGET=cloudflare astro build",
+    "preview:cf": "DEPLOY_TARGET=cloudflare astro preview",
+    "deploy": "DEPLOY_TARGET=cloudflare astro build && cf deploy --prebuilt",
+    "deploy:secrets": "DEPLOY_TARGET=cloudflare astro build && cf deploy --prebuilt --secrets-file .secrets"
+  },
+  "dependencies": {
+    "@astrojs/cloudflare": "^15.0.0",
+    "@astrojs/node": "^11.1.8",
+    "@fontsource/playfair-display": "^5.3.0",
+    "@fontsource/space-grotesk": "^5.3.0",
+    "astro": "^7.5.2"
+  },
+  "devDependencies": {
+    "@astrojs/check": "^0.9.10",
+    "@cloudflare/workers-types": "^5.20261216.1",
+    "@tailwindcss/vite": "^4.3.3",
+    "@types/node": "^26.6.5",
+    "cf": "^1.1.0",
+    "tailwindcss": "^4.3.3",
+    "typescript": "^6.0.3"
+  }
+}

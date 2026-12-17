@@ -1,0 +1,76 @@
+---
+import Layout from '../layouts/Layout.astro';
+import Empty from '../components/Empty.astro';
+import { resolveSeason, getAwardResults, getTeamStats, CATEGORIES, record, fmt } from '../lib/awards.ts';
+
+const season = resolveSeason(Astro.url.searchParams.get('season'));
+const results = season ? getAwardResults(season) : [];
+const stats = season ? getTeamStats(season) : [];
+const decided = results.filter((r) => r.winner).length;
+const champ = [...stats].sort((a, b) => (a.rank ?? 99) - (b.rank ?? 99))[0];
+const pfLeader = [...stats].sort((a, b) => b.pf - a.pf)[0];
+const labelSource = { formula: 'Formula', votes: 'Voted', override: 'Commish', none: '' };
+const cats = [...CATEGORIES, ...new Set(results.map((r) => r.award.category).filter((c) => !CATEGORIES.includes(c)))];
+---
+
+<Layout title="Awards Ceremony" {season} seasonPicker>
+  {!season ? <Empty /> : (
+    <>
+      <section class="hero">
+        <p class="label">{season} Season · Gotham Athletic Gala</p>
+        <h1>The <span class="accent">Awards</span> Ceremony</h1>
+        <p>Honoring the brilliant, the unlucky and the downright baffling. Formula awards are calculated straight from Yahoo data; the rest are decided by league vote.</p>
+      </section>
+      <section class="grid g4">
+        <div class="card stat"><div class="label">Awards decided</div><div class="num">{decided}<span class="muted text-xl"> / {results.length}</span></div></div>
+        <div class="card stat"><div class="label">Top seed</div><div class="num gold !text-2xl">{champ?.name ?? '—'}</div><span class="muted">{champ ? record(champ) : ''}</span></div>
+        <div class="card stat"><div class="label">Points leader</div><div class="num gold !text-2xl">{pfLeader?.name ?? '—'}</div><span class="muted">{pfLeader ? fmt(pfLeader.pf, 2) + ' PF' : ''}</span></div>
+        <div class="card stat"><div class="label">Teams</div><div class="num">{stats.length}</div></div>
+      </section>
+
+      <nav aria-label="Award categories" class="flex gap-2 flex-wrap mb-2">
+        {cats.filter((c) => results.some((r) => r.award.category === c)).map((c, i) => (
+          <a class:list={['pill', { active: i === 0 }]} href={`#cat-${c.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}>{c}</a>
+        ))}
+      </nav>
+
+      {cats.map((cat) => {
+        const items = results.filter((r) => r.award.category === cat);
+        return items.length > 0 && (
+          <>
+            <div class="cat" id={`cat-${cat.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}><h2>{cat}</h2></div>
+            <div class="grid g3">
+              {items.map((r, i) => (
+                <article class={`card award ${r.winner ? '' : 'pending'} ${i === 0 && r.winner ? 'feature' : ''}`}>
+                  <div class="row between">
+                    <span class="trophy" aria-hidden="true">🏆</span>
+                    {r.winner && <span class={`tag ${r.source}`}>{labelSource[r.source]}</span>}
+                    {!r.winner && <span class="tag">{r.award.kind === 'poll' ? 'Awaiting votes' : 'Awaiting data'}</span>}
+                  </div>
+                  <h3>{r.award.title}</h3>
+                  <p class="muted !mb-0 italic">“{r.award.blurb}”</p>
+                  {r.winner && (
+                    <>
+                      <div class="recipient">
+                        <div class="label">Recipient franchise</div>
+                        <div class="winner">{r.winner.label}</div>
+                        <div class="muted text-sm">Manager: {r.winner.manager}</div>
+                      </div>
+                      {r.winner.value && <div class="value">{r.winner.value}</div>}
+                      {r.winner.detail && <div class="muted" style="font-size:.85rem">{r.winner.detail}</div>}
+                      {r.runnersUp.length > 0 && (
+                        <div class="muted" style="font-size:.8rem;margin-top:.25rem">
+                          Also: {r.runnersUp.map((x) => `${x.label}${x.value ? ' (' + x.value + ')' : ''}`).join(' · ')}
+                        </div>
+                      )}
+                    </>
+                  )}
+                </article>
+              ))}
+            </div>
+          </>
+        );
+      })}
+    </>
+  )}
+</Layout>

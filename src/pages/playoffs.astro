@@ -1,0 +1,208 @@
+---
+import Layout from '../layouts/Layout.astro';
+import Empty from '../components/Empty.astro';
+import TeamLine from '../components/TeamLine.astro';
+import Bracket from '../components/Bracket.astro';
+import { resolveSeason, record, fmt } from '../lib/awards.ts';
+import { getPlayoffPicture, type PGame } from '../lib/playoffs.ts';
+import { leagueData, publicDataVisible } from '../lib/league.ts';
+import { lastSync } from '../lib/sync.ts';
+
+const visible = publicDataVisible(Astro.locals.user);
+const season = visible ? resolveSeason(Astro.url.searchParams.get('season')) : null;
+const pic = season ? getPlayoffPicture(season) : null;
+const data = leagueData();
+const managerIds = new Map<string, string>();
+if (season) for (const [k, m] of data.byTeam) if (k.startsWith(`${season}|`)) managerIds.set(k.split('|')[1], m.id);
+const sync = lastSync();
+
+const pct = (x: number | undefined) => (x == null ? '—' : x >= 0.995 ? '>99%' : x > 0 && x < 0.005 ? '<1%' : `${Math.round(x * 100)}%`);
+const rows = pic?.rows ?? [];
+const seeds = rows.filter((r) => r.inPlayoffs);
+const hunt = rows.filter((r) => !r.inPlayoffs && r.marker !== 'e');
+const out = rows.filter((r) => !r.inPlayoffs && r.marker === 'e');
+const currentRound = pic?.rounds.find((r) => r.games.some((g) => g.status === 'midevent' || g.status === 'preevent' || g.status === 'tbd'));
+const team = (k: string) => pic!.teams.get(k)!;
+const markers = [
+  { m: '*', label: 'Clinched the #1 seed' },
+  ...(pic && pic.byes > 0 ? [{ m: 'y', label: 'Clinched a first-round bye' }] : []),
+  { m: 'x', label: 'Clinched a playoff berth' },
+  { m: 'e', label: 'Eliminated from playoff contention' },
+];
+const gameSides = (g: PGame) => [
+  { key: g.a, pts: g.aPts, proj: g.aProj, won: g.status === 'postevent' && (g.aPts ?? 0) > (g.bPts ?? 0) },
+  { key: g.b, pts: g.bPts, proj: g.bProj, won: g.status === 'postevent' && (g.bPts ?? 0) > (g.aPts ?? 0) },
+];
+const phaseLine = !pic ? '' : pic.phase === 'regular'
+  ? `Week ${pic.currentWeek} · ${pic.regularWeeksLeft} regular-season week${pic.regularWeeksLeft === 1 ? '' : 's'} left · Top ${pic.spots} make the playoffs${pic.byes ? `, top ${pic.byes} earn a bye` : ''}`
+  : pic.phase === 'playoffs'
+    ? `Playoffs · Week ${pic.currentWeek}${currentRound ? ` · ${currentRound.name}` : ''}`
+    : `Final · ${pic.champion ? `${pic.champion.name} (${pic.champion.manager}) won the title` : 'Season complete'}`;
+---
+
+<Layout title={`${season ?? ''} Playoff Picture`} {season} seasonPicker description="Playoff seeds, clinching scenarios, odds and bracket.">
+  {!pic ? <Empty public /> : (
+    <>
+      <section class="hero">
+        <p class="label">{season} Season</p>
+        <h1>Playoff <span class="accent">Picture</span></h1>
+        <p>{phaseLine}</p>
+        {sync?.finished_at && <p class="muted text-sm !mb-0">Updated from Yahoo {new Date(sync.finished_at).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })}</p>}
+      </section>
+
+      {pic.phase === 'regular' ? (
+        <>
+          <div class="grid g2 items-start">
+            <section>
+              <h2 class="!text-2xl">If the season ended today</h2>
+              <div class="stack !mt-3" style="--tw-space: .5rem">
+                {seeds.map((r) => (
+                  <div class:list={['seedcard', { bye: r.seed <= pic.byes }]}>
+                    <span class="seednum">{r.seed}</span>
+                    <div class="flex-1 min-w-0">
+                      <TeamLine name={r.team.name} logo={r.team.logo_url} manager={r.team.manager} managerId={managerIds.get(r.team.team_key)} sub={`${record(r.team)} · ${fmt(r.team.pf, 1)} PF`} />
+                    </div>
+                    {r.marker && <span class:list={['marker', r.marker]} title={markers.find((m) => m.m === r.marker)?.label}>{r.marker}</span>}
+                    <span class="text-right shrink-0">
+                      <span class="odds block">{pct(r.odds?.playoff)}</span>
+                      <span class="muted text-[0.65rem] uppercase tracking-wider">{r.seed <= pic.byes ? 'bye ' + pct(r.odds?.bye) : 'playoffs'}</span>
+                    </span>
+                  </div>
+                ))}
+              </div>
+
+              {hunt.length > 0 && (
+                <>
+                  <h3 class="mt-8">In the hunt</h3>
+                  <div class="stack !mt-2">
+                    {hunt.map((r) => (
+                      <div class="seedcard out">
+                        <span class="seednum !text-lg !text-outline">{r.seed}</span>
+                        <div class="flex-1 min-w-0">
+                          <TeamLine size="sm" name={r.team.name} logo={r.team.logo_url} manager={r.team.manager} managerId={managerIds.get(r.team.team_key)} sub={record(r.team)} />
+                        </div>
+                        <span class="muted text-sm shrink-0">{r.gamesBack != null && r.gamesBack > 0 ? `${fmt(r.gamesBack, r.gamesBack % 1 ? 1 : 0)} GB` : 'PF tiebreak'}</span>
+                        <span class="odds shrink-0 w-12 text-right">{pct(r.odds?.playoff)}</span>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
+
+              {out.length > 0 && (
+                <>
+                  <h3 class="mt-8">Eliminated</h3>
+                  <p class="muted">{out.map((r) => `${r.team.name} (${record(r.team)})`).join(' · ')}</p>
+                </>
+              )}
+            </section>
+
+            <section>
+              <h2 class="!text-2xl">Bracket preview</h2>
+              <p class="muted text-sm">Matchups if the playoffs started with today's seeds.</p>
+              <Bracket rounds={pic.rounds} teams={pic.teams} managerIds={managerIds} projected />
+            </section>
+          </div>
+        </>
+      ) : (
+        <>
+          {pic.phase === 'final' && pic.champion && (
+            <section class="card flex items-center gap-5 flex-wrap mb-8 border-gold bg-gradient-to-r from-gold/15 to-navy">
+              <span class="text-5xl" aria-hidden="true">🏆</span>
+              <div>
+                <div class="label">{season} League Champion</div>
+                <TeamLine size="lg" name={pic.champion.name} logo={pic.champion.logo_url} manager={pic.champion.manager} managerId={managerIds.get(pic.champion.team_key)} sub={record(pic.champion)} />
+              </div>
+            </section>
+          )}
+          <h2>Playoff bracket</h2>
+          <Bracket rounds={pic.rounds} teams={pic.teams} champion={pic.champion?.team_key} managerIds={managerIds} />
+
+          <h3 class="mt-8">Seeds</h3>
+          <div class="grid g3">
+            {seeds.map((r) => (
+              <div class:list={['seedcard', { out: pic.rounds.some((round) => round.games.some((g) => g.winner && g.status === 'postevent' && [g.top.key, g.bottom?.key].includes(r.team.team_key) && g.winner !== r.team.team_key)) }]}>
+                <span class="seednum !text-xl">{r.seed}</span>
+                <div class="flex-1 min-w-0"><TeamLine size="sm" name={r.team.name} logo={r.team.logo_url} manager={r.team.manager} managerId={managerIds.get(r.team.team_key)} sub={record(r.team)} /></div>
+                {pic.phase === 'playoffs' && <span class="text-right"><span class="odds block">{pct(r.odds?.title)}</span><span class="muted text-[0.65rem] uppercase tracking-wider">title</span></span>}
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+
+      {pic.phase !== 'final' && (
+        <>
+          <div class="section-title"><h2>Playoff odds</h2><span class="muted text-sm">5,000 simulated seasons</span></div>
+          <div class="card table-wrap !p-0">
+            <table>
+              <thead><tr><th>Seed</th><th>Team</th><th class="n">Record</th><th class="n">PF</th><th class="n">Playoffs</th>{pic.byes > 0 && <th class="n">Bye</th>}<th class="n">#1 Seed</th><th class="n">Title</th></tr></thead>
+              <tbody>
+                {rows.map((r) => (
+                  <tr class:list={{ 'opacity-60': r.marker === 'e' }}>
+                    <td><span class="seed">{r.seed}</span> {r.marker && <span class:list={['marker', r.marker]}>{r.marker}</span>}</td>
+                    <td><TeamLine size="sm" name={r.team.name} logo={r.team.logo_url} manager={r.team.manager} managerId={managerIds.get(r.team.team_key)} /></td>
+                    <td class="n">{record(r.team)}</td>
+                    <td class="n">{fmt(r.team.pf, 1)}</td>
+                    <td class="n odds">{pct(r.odds?.playoff)}</td>
+                    {pic.byes > 0 && <td class="n odds">{pct(r.odds?.bye)}</td>}
+                    <td class="n odds">{pct(r.odds?.top)}</td>
+                    <td class="n odds gold">{pct(r.odds?.title)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p class="muted text-sm mt-3">Odds simulate each remaining game from every team's scoring so far (blended with Yahoo projections where available), then seed by record and points for, the league's tiebreaker. Clinch marks are exact: they hold in every possible outcome.</p>
+        </>
+      )}
+
+      {pic.thisWeek.length > 0 && pic.phase !== 'final' && (
+        <>
+          <div class="section-title"><h2>Week {pic.thisWeek[0].week} matchups</h2>{pic.thisWeek.some((g) => g.status === 'midevent') && <span class="badge ok">Live</span>}</div>
+          <div class="grid g3">
+            {pic.thisWeek.map((g) => (
+              <div class="gamecard">
+                {gameSides(g).map((s) => (
+                  <div class:list={['side', { won: s.won, lost: g.status === 'postevent' && !s.won }]}>
+                    <TeamLine size="sm" name={team(s.key).name} logo={team(s.key).logo_url} sub={`${record(team(s.key))}${g.isPlayoffs ? ' · seed ' + (rows.find((r) => r.team.team_key === s.key)?.seed ?? '') : ''}`} />
+                    <span class="text-right">
+                      {s.pts != null && <span class="pts block">{fmt(s.pts, 2)}</span>}
+                      {s.proj != null && g.status !== 'postevent' && <span class="proj">proj {fmt(s.proj, 1)}</span>}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+
+      {pic.consolation.length > 0 && (
+        <>
+          <h3 class="mt-10">Consolation bracket</h3>
+          <div class="grid g3">
+            {pic.consolation.map((g) => (
+              <div class="gamecard">
+                <div class="label !text-[0.6rem]">Week {g.week}</div>
+                {gameSides(g).map((s) => (
+                  <div class:list={['side', { won: s.won, lost: g.status === 'postevent' && !s.won }]}>
+                    <span class="truncate">{team(s.key).name}</span>
+                    {s.pts != null && <span class="pts">{fmt(s.pts, 2)}</span>}
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+
+      <aside class="card flat mt-10" aria-label="Legend">
+        <div class="label mb-2">Key</div>
+        <div class="row gap-x-6">
+          {markers.map((m) => <span class="text-sm"><span class:list={['marker', m.m]}>{m.m}</span> {m.label}</span>)}
+        </div>
+      </aside>
+    </>
+  )}
+</Layout>

@@ -1,0 +1,22 @@
+---
+import Layout from '../layouts/Layout.astro';
+import { safeNextPath } from '../lib/auth.ts';
+
+const next = safeNextPath(Astro.url.searchParams.get('next'), '/awards');
+const error = Astro.url.searchParams.get('err');
+const message = Astro.url.searchParams.get('msg');
+if (Astro.locals.user) return Astro.redirect(next);
+---
+
+<Layout title="Sign in" bare>
+  <section class="hero" style="max-width:520px;margin:2rem auto">
+    <p class="label">New York G League members</p>
+    <h1>Sign in with <span class="accent">Yahoo</span></h1>
+    <p>Access is limited to managers in the configured Yahoo Fantasy league.</p>
+    {error && <div class="flash err">{error}</div>}
+    {message && <div class="flash">{message}</div>}
+    <div class="card">
+      <a class="btn" href={`/auth/yahoo?next=${encodeURIComponent(next)}`}>Continue with Yahoo</a>
+    </div>
+  </section>
+</Layout>

@@ -1,0 +1,58 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import { all, get, getSetting } from '../../lib/db.ts';
+
+const { token } = Astro.params;
+const voter = get<any>(
+  'SELECT v.*, t.name, t.manager FROM voters v JOIN teams t ON t.season = v.season AND t.team_key = v.team_key WHERE v.token = ?',
+  token,
+);
+if (!voter) return new Response('Invalid ballot link', { status: 404 });
+const user = Astro.locals.user;
+const manager = user && get<any>(
+  'SELECT manager_guid FROM teams WHERE season = ? AND team_key = ?',
+  voter.season,
+  voter.team_key,
+);
+if (!user || (manager?.manager_guid !== user.yahooGuid && voter.team_key !== user.teamKey)) {
+  return new Response('This ballot link is assigned to a different Yahoo league manager.', { status: 403 });
+}
+
+const ballot = getSetting<{ published: boolean; closes: string | null }>('ballot', { published: false, closes: null });
+const closed = Boolean(ballot.closes && Date.now() > new Date(ballot.closes).getTime());
+const open = ballot.published && !closed;
+const err = Astro.url.searchParams.get('err');
+const done = Astro.url.searchParams.get('done') || voter.voted_at;
+
+const awards = all<any>('SELECT * FROM awards WHERE season = ? AND kind = ? AND on_ballot = 1 AND archived = 0 ORDER BY sort', voter.season, 'poll');
+const noms = all<any>('SELECT n.* FROM nominees n JOIN awards a ON a.id = n.award_id WHERE a.season = ? ORDER BY n.id', voter.season);
+const byAward = (id: number) => noms.filter((n) => n.award_id === id && n.team_key !== voter.team_key);
+---
+
+<Layout title="Cast your ballot" season={voter.season} bare>
+  <section class="hero">
+    <p class="label">{voter.season} ballot · {voter.name}</p>
+    <h1>Cast your <span class="accent">vote</span></h1>
+    <p>You can't vote for your own team. Skip any award you want to sit out. Votes are final once submitted.</p>
+  </section>
+  {err && <div class="flash err">{err}</div>}
+  {done ? (
+    <div class="card"><h2>Thanks, {voter.manager}!</h2><p class="muted">Your ballot is in. Winners are revealed on the Awards Ceremony page.</p><a class="btn" href="/awards">See the ceremony</a></div>
+  ) : !open ? (
+    <div class="card"><h2>{closed ? 'Voting has closed' : 'Voting is not open yet'}</h2><p class="muted">Check back when the commissioner opens the ballot.</p></div>
+  ) : (
+    <form method="post" action="/api/vote">
+      <input type="hidden" name="token" value={token} />
+      {awards.map((a) => (
+        <fieldset class="card" style="margin-bottom:1rem">
+          <legend class="gold">{a.title}</legend>
+          <p class="muted" style="margin-top:0">{a.blurb}</p>
+          {byAward(a.id).map((n) => (
+            <label class="radio"><input type="radio" name={`award_${a.id}`} value={n.id} /> {n.label}</label>
+          ))}
+        </fieldset>
+      ))}
+      <button type="submit">Submit ballot</button>
+    </form>
+  )}
+</Layout>

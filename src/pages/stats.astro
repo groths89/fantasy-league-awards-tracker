@@ -1,0 +1,144 @@
+---
+import Layout from '../layouts/Layout.astro';
+import Empty from '../components/Empty.astro';
+import { all } from '../lib/db.ts';
+import { resolveSeason, getTeamStats, getAwardResults, record, fmt } from '../lib/awards.ts';
+import { lastSync } from '../lib/sync.ts';
+
+const season = resolveSeason(Astro.url.searchParams.get('season'));
+const msg = Astro.url.searchParams.get('msg');
+const err = Astro.url.searchParams.get('err');
+const stats = season ? getTeamStats(season) : [];
+const formulaAwards = season ? getAwardResults(season).filter((r) => r.award.kind === 'auto') : [];
+const incidents = season
+  ? all<any>(`SELECT i.*, t.name team FROM incidents i LEFT JOIN teams t ON t.season = i.season AND t.team_key = i.team_key
+              WHERE i.season = ? ORDER BY i.week DESC, i.id DESC LIMIT 25`, season)
+  : [];
+const log = all<any>('SELECT * FROM sync_log ORDER BY id DESC LIMIT 6');
+const sync = lastSync();
+const totalPf = stats.reduce((s, t) => s + t.pf, 0);
+const avgPts = stats.length && stats[0].games ? totalPf / stats.reduce((s, t) => s + t.games, 0) : 0;
+const bench = [...stats].sort((a, b) => b.benchPoints - a.benchPoints)[0];
+const luckiest = [...stats].sort((a, b) => b.luckGap - a.luckGap)[0];
+const unluckiest = [...stats].sort((a, b) => a.luckGap - b.luckGap)[0];
+const coaching = [...stats].filter((t) => t.optimalPct != null).sort((a, b) => b.optimalPct! - a.optimalPct!);
+
+// scatter: PF (x) vs PA (y)
+const W = 520, H = 320, pad = 40;
+const xs = stats.map((t) => t.pf), ys = stats.map((t) => t.pa);
+const [x0, x1] = [Math.min(...xs, 0) || 0, Math.max(...xs, 1)];
+const [y0, y1] = [Math.min(...ys, 0) || 0, Math.max(...ys, 1)];
+const sx = (v: number) => pad + ((v - (x0 + (x1 - x0) * 0)) / Math.max(x1 - x0, 1)) * (W - pad * 2);
+const sy = (v: number) => H - pad - ((v - y0) / Math.max(y1 - y0, 1)) * (H - pad * 2);
+const mx = totalPf / Math.max(stats.length, 1);
+const my = stats.reduce((s, t) => s + t.pa, 0) / Math.max(stats.length, 1);
+---
+
+<Layout title="Stat Trackers" {season} seasonPicker>
+  {!season ? <Empty /> : (
+    <>
+      <section class="hero">
+        <p class="label">Yahoo Fantasy · {season}</p>
+        <h1>Stat <span class="accent">Trackers</span> &amp; Sync</h1>
+        <p>The numbers behind every formula award. Data is pulled from Yahoo once each week's matchups are final.</p>
+      </section>
+      {msg && <div class="flash">{msg}</div>}
+      {err && <div class="flash err">{err}</div>}
+
+      <section class="grid g4">
+        <div class="card stat"><div class="label">Avg team score</div><div class="num">{fmt(avgPts, 1)}</div></div>
+        <div class="card stat"><div class="label">Most bench points</div><div class="num gold" style="font-size:1.4rem">{bench?.name}</div><span class="muted">{bench ? fmt(bench.benchPoints, 1) : ''} pts</span></div>
+        <div class="card stat"><div class="label">Luckiest</div><div class="num gold" style="font-size:1.4rem">{luckiest?.name}</div><span class="pos">+{luckiest ? fmt(luckiest.luckGap, 1) : ''} wins</span></div>
+        <div class="card stat"><div class="label">Unluckiest</div><div class="num gold" style="font-size:1.4rem">{unluckiest?.name}</div><span class="neg">{unluckiest ? fmt(unluckiest.luckGap, 1) : ''} wins</span></div>
+      </section>
+
+      <section class="grid g2" style="margin-top:1.5rem">
+        <div class="card">
+          <h3>Luck map: points for vs. points against</h3>
+          <p class="muted" style="font-size:.85rem">Bottom-right = strong and fortunate schedule. Top-left = weak and unlucky.</p>
+          <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Scatter plot of points for versus points against" style="width:100%;height:auto">
+            <rect x={pad} y={pad} width={W - pad * 2} height={H - pad * 2} fill="#0f182c" stroke="#2a3556" />
+            <line x1={sx(mx)} x2={sx(mx)} y1={pad} y2={H - pad} stroke="#44474f" stroke-dasharray="4" />
+            <line x1={pad} x2={W - pad} y1={sy(my)} y2={sy(my)} stroke="#44474f" stroke-dasharray="4" />
+            <text x={W / 2} y={H - 8} text-anchor="middle">POINTS FOR →</text>
+            <text x="12" y={H / 2} transform={`rotate(-90 12 ${H / 2})`} text-anchor="middle">POINTS AGAINST →</text>
+            {stats.map((t) => (
+              <g>
+                <circle cx={sx(t.pf)} cy={sy(t.pa)} r="6" fill={t.luckGap >= 0 ? '#f6bc69' : '#f06423'} opacity=".9"><title>{t.name}: {fmt(t.pf, 1)} PF / {fmt(t.pa, 1)} PA</title></circle>
+                <text x={sx(t.pf) + 8} y={sy(t.pa) + 3}>{t.name.split(' ')[0]}</text>
+              </g>
+            ))}
+          </svg>
+          <p class="muted" style="font-size:.8rem;margin:0"><span class="gold">●</span> lucky &nbsp; <span class="accent">●</span> unlucky</p>
+        </div>
+
+        <div class="card">
+          <h3>Coaching IQ</h3>
+          <p class="muted" style="font-size:.85rem">Share of the best possible lineup actually started.</p>
+          {coaching.map((t) => (
+            <div style="margin:.6rem 0">
+              <div class="row between" style="font-size:.85rem"><span>{t.name}</span><strong>{fmt(t.optimalPct!, 1)}%</strong></div>
+              <div class="bar"><i style={`width:${Math.max(0, (t.optimalPct! - 60) * 2.5)}%`}></i></div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <h2 style="margin-top:2.5rem">Award formula leaders</h2>
+      <div class="card table-wrap">
+        <table>
+          <thead><tr><th>Award</th><th>Leader</th><th>Value</th><th>Rule</th></tr></thead>
+          <tbody>
+            {formulaAwards.map((r) => (
+              <tr>
+                <td>{r.award.title}</td>
+                <td>{r.winner ? r.winner.label : <span class="muted">No qualifier</span>}</td>
+                <td class="gold">{r.winner?.value ?? ''}</td>
+                <td class="muted" style="font-size:.82rem">{r.award.blurb}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <h2 style="margin-top:2.5rem">Team ledger</h2>
+      <div class="card table-wrap">
+        <table>
+          <thead><tr><th>Team</th><th class="n">Record</th><th class="n">PF</th><th class="n">PA</th><th class="n">Exp. W</th><th class="n">Bench</th><th class="n">Claims</th><th class="n">Trades</th><th class="n">Close L</th></tr></thead>
+          <tbody>
+            {[...stats].sort((a, b) => b.winPct - a.winPct || b.pf - a.pf).map((t) => (
+              <tr><td>{t.name}</td><td class="n">{record(t)}</td><td class="n">{fmt(t.pf, 1)}</td><td class="n">{fmt(t.pa, 1)}</td>
+                <td class="n">{fmt(t.expectedWins, 1)}</td><td class="n">{fmt(t.benchPoints, 1)}</td><td class="n">{t.claims}</td><td class="n">{t.trades}</td><td class="n">{t.closeLosses}</td></tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <section class="grid g2" style="margin-top:2.5rem">
+        <div class="card">
+          <h3>Bonehead log</h3>
+          <p class="muted" style="font-size:.85rem">Zero-point starters who were out or on bye.</p>
+          {incidents.length === 0 && <p class="muted">No incidents. A disciplined league.</p>}
+          {incidents.map((i) => <p style="margin:.4rem 0;font-size:.9rem"><span class="gold">Wk {i.week}</span> · {i.team} started <strong>{i.player}</strong> <span class="muted">({i.reason})</span></p>)}
+        </div>
+        <div class="card">
+          <h3>Yahoo sync</h3>
+          <p class="muted" style="font-size:.85rem">
+            {sync ? `Last run: ${sync.message ?? sync.status}` : 'No syncs yet.'}
+          </p>
+          {Astro.locals.isCommish ? (
+            <form method="post" action="/api/commish" class="row">
+              <input type="hidden" name="back" value={`/stats?season=${season}`} />
+              <button name="action" value="sync">Sync from Yahoo</button>
+              <button class="ghost" name="action" value="sync_force">Force re-sync all</button>
+            </form>
+          ) : <p class="muted" style="font-size:.85rem">Only the Yahoo league commissioner can run a sync.</p>}
+          <table style="margin-top:1rem">
+            <thead><tr><th>When</th><th>Status</th><th>Detail</th></tr></thead>
+            <tbody>{log.map((l) => <tr><td style="white-space:nowrap">{(l.finished_at ?? l.started_at ?? '').slice(0, 16).replace('T', ' ')}</td><td class={l.status === 'ok' ? 'pos' : 'neg'}>{l.status}</td><td class="muted" style="font-size:.8rem">{l.message}</td></tr>)}</tbody>
+          </table>
+        </div>
+      </section>
+    </>
+  )}
+</Layout>

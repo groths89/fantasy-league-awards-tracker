@@ -1,0 +1,120 @@
+---
+import Layout from '../layouts/Layout.astro';
+import Empty from '../components/Empty.astro';
+import { record, fmt } from '../lib/awards.ts';
+import { leagueData, recordBook, careers, publicDataVisible, ppg, type GameRecord, type TeamRow } from '../lib/league.ts';
+import { winPct } from '../lib/playoffs.ts';
+
+const visible = publicDataVisible(Astro.locals.user);
+const data = leagueData();
+const book = visible && data.teams.length ? recordBook(data) : null;
+const all = visible ? careers(data) : [];
+const mid = (t: TeamRow) => data.byTeam.get(`${t.season}|${t.team_key}`)?.id;
+const mname = (t: TeamRow) => data.byTeam.get(`${t.season}|${t.team_key}`)?.name ?? t.manager;
+const minSeasons = Math.min(3, Math.max(...all.map((c) => c.seasons), 1));
+const boards = [
+  { title: 'Most championships', rows: all.filter((c) => c.titles.length).sort((a, b) => b.titles.length - a.titles.length).slice(0, 5).map((c) => ({ c, v: `${c.titles.length}`, d: c.titles.join(', ') })) },
+  { title: 'Most playoff appearances', rows: [...all].sort((a, b) => b.playoffs.length - a.playoffs.length).slice(0, 5).map((c) => ({ c, v: `${c.playoffs.length}`, d: `of ${c.seasons} seasons` })) },
+  { title: `Best career win % (${minSeasons}+ seasons)`, rows: all.filter((c) => c.seasons >= minSeasons).sort((a, b) => winPct(b) - winPct(a)).slice(0, 5).map((c) => ({ c, v: `${fmt(winPct(c) * 100, 1)}%`, d: record(c) })) },
+  { title: 'Most Sackos', rows: all.filter((c) => c.sackos.length).sort((a, b) => b.sackos.length - a.sackos.length).slice(0, 5).map((c) => ({ c, v: `${c.sackos.length}`, d: c.sackos.join(', ') })) },
+];
+const gameSections: { title: string; rows: GameRecord[]; value: (g: GameRecord) => string; tone: string; describe: (g: GameRecord) => string }[] = book ? [
+  { title: 'Highest single-week score', rows: book.highWeeks, value: (g) => fmt(g.points, 2), tone: 'pos', describe: (g) => `vs ${g.opp?.name ?? '—'}` },
+  { title: 'Lowest single-week score', rows: book.lowWeeks, value: (g) => fmt(g.points, 2), tone: 'neg', describe: (g) => `vs ${g.opp?.name ?? '—'}` },
+  { title: 'Biggest blowouts', rows: book.blowouts, value: (g) => `+${fmt(g.points - g.oppPoints, 2)}`, tone: 'pos', describe: (g) => `${fmt(g.points, 1)}–${fmt(g.oppPoints, 1)} over ${g.opp?.name ?? '—'}` },
+  { title: 'Closest games', rows: book.nailBiters, value: (g) => `+${fmt(g.points - g.oppPoints, 2)}`, tone: 'gold', describe: (g) => `${fmt(g.points, 2)}–${fmt(g.oppPoints, 2)} over ${g.opp?.name ?? '—'}` },
+  { title: 'Highest-scoring matchups', rows: book.shootouts, value: (g) => fmt(g.points + g.oppPoints, 2), tone: 'gold', describe: (g) => `${fmt(g.points, 1)}–${fmt(g.oppPoints, 1)} vs ${g.opp?.name ?? '—'}` },
+] : [];
+const seasonSections: { title: string; rows: TeamRow[]; value: (t: TeamRow) => string; tone: string }[] = book ? [
+  { title: 'Best regular seasons', rows: book.bestRecords, value: (t) => record(t), tone: 'pos' },
+  { title: 'Worst regular seasons', rows: book.worstRecords, value: (t) => record(t), tone: 'neg' },
+  { title: 'Most points per game (season)', rows: book.bestSeasonsPf, value: (t) => fmt(ppg(t), 1), tone: 'pos' },
+  { title: 'Fewest points per game (season)', rows: book.worstSeasonsPf, value: (t) => fmt(ppg(t), 1), tone: 'neg' },
+] : [];
+---
+
+<Layout title="Record Book" description="League records: biggest weeks, blowouts, streaks and all-time leaders.">
+  {!book ? <Empty public /> : (
+    <>
+      <section class="hero">
+        <p class="label">Since {data.seasons[data.seasons.length - 1]?.season}</p>
+        <h1>The Record <span class="accent">Book</span></h1>
+        <p>The best, the worst and the most painful moments in league history.</p>
+      </section>
+
+      <h2>Franchise leaders</h2>
+      <div class="grid g4">
+        {boards.map((b) => (
+          <div class="card">
+            <div class="label mb-2">{b.title}</div>
+            {b.rows.length ? (
+              <ol class="stack">
+                {b.rows.map((r) => (
+                  <li class="flex items-baseline gap-2">
+                    <strong class="text-xl font-serif w-14 shrink-0">{r.v}</strong>
+                    <span class="min-w-0"><a href={`/managers/${r.c.manager.id}`} class="text-ink font-semibold">{r.c.manager.name}</a><span class="block muted text-xs truncate">{r.d}</span></span>
+                  </li>
+                ))}
+              </ol>
+            ) : <p class="muted !mb-0">None yet.</p>}
+          </div>
+        ))}
+      </div>
+
+      <h2 class="mt-12">Single games</h2>
+      <div class="grid" style="grid-template-columns: repeat(auto-fit, minmax(340px, 1fr))">
+        {gameSections.map((s) => (
+          <div class="card">
+            <div class="label mb-2">{s.title}</div>
+            <ol class="stack">
+              {s.rows.map((g) => (
+                <li class="flex items-baseline gap-3">
+                  <strong class:list={['text-lg font-serif w-[4.5rem] shrink-0 tabular-nums', s.tone]}>{s.value(g)}</strong>
+                  <span class="min-w-0">
+                    <a href={`/managers/${mid(g.team)}`} class="text-ink font-semibold">{mname(g.team)}</a>
+                    <span class="block muted text-xs truncate"><a href={`/seasons/${g.season}?week=${g.week}#results`}>{g.season} Wk {g.week}</a>{g.playoffs ? ' · Playoffs' : ''} · {g.team.name} {s.describe(g)}</span>
+                  </span>
+                </li>
+              ))}
+            </ol>
+          </div>
+        ))}
+      </div>
+
+      <h2 class="mt-12">Seasons</h2>
+      <p class="muted text-sm">Completed seasons only, regular season.</p>
+      <div class="grid g4">
+        {seasonSections.map((s) => (
+          <div class="card">
+            <div class="label mb-2">{s.title}</div>
+            <ol class="stack">
+              {s.rows.map((t) => (
+                <li class="flex items-baseline gap-3">
+                  <strong class:list={['font-serif w-16 shrink-0 tabular-nums', s.tone]}>{s.value(t)}</strong>
+                  <span class="min-w-0"><a href={`/managers/${mid(t)}`} class="text-ink font-semibold">{mname(t)}</a><span class="block muted text-xs truncate">{t.name} · <a href={`/seasons/${t.season}`}>{t.season}</a></span></span>
+                </li>
+              ))}
+            </ol>
+          </div>
+        ))}
+      </div>
+
+      <h2 class="mt-12">Streaks</h2>
+      <div class="grid g2">
+        {[{ title: 'Longest winning streaks', rows: book.winStreaks, tone: 'pos' }, { title: 'Longest losing streaks', rows: book.lossStreaks, tone: 'neg' }].map((s) => (
+          <div class="card">
+            <div class="label mb-2">{s.title} <span class="muted normal-case tracking-normal font-normal">(within a regular season)</span></div>
+            <ol class="stack">
+              {s.rows.map((r) => (
+                <li class="flex items-baseline gap-3">
+                  <strong class:list={['text-xl font-serif w-10 shrink-0', s.tone]}>{r.length}</strong>
+                  <span><a href={`/managers/${r.manager.id}`} class="text-ink font-semibold">{r.manager.name}</a> <span class="muted text-sm">· {r.team.name} · {r.season}, weeks {r.fromWeek}–{r.toWeek}</span></span>
+                </li>
+              ))}
+            </ol>
+          </div>
+        ))}
+      </div>
+    </>
+  )}
+</Layout>

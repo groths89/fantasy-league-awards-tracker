@@ -1,0 +1,70 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import Empty from '../../components/Empty.astro';
+import TeamLine from '../../components/TeamLine.astro';
+import { record, fmt } from '../../lib/awards.ts';
+import { leagueData, seasonSummaries, publicDataVisible } from '../../lib/league.ts';
+import { LEAGUE_NAME, LEAGUE_FOUNDED } from '../../lib/config.ts';
+
+const founded = LEAGUE_FOUNDED();
+const visible = publicDataVisible(Astro.locals.user);
+const data = leagueData();
+const summaries = visible ? seasonSummaries(data) : [];
+// Seasons played under an earlier name are labeled; compare with Yahoo's name for the newest season
+// (or the configured name) so the current name's exact spelling on Yahoo doesn't matter.
+const newest = summaries.reduce<(typeof summaries)[number] | undefined>((a, s) => (!a || s.season > a.season ? s : a), undefined);
+const currentNames = new Set([LEAGUE_NAME(), newest?.leagueName].filter(Boolean).map((n) => n!.trim().toLowerCase()));
+const formerName = (name: string | null) => (name && !currentNames.has(name.trim().toLowerCase()) ? name : null);
+const mid = (season: number, key?: string) => (key ? data.byTeam.get(`${season}|${key}`)?.id : undefined);
+---
+
+<Layout title="Seasons" description="Every season of the league: champions, runners-up, Sackos and standings.">
+  {!summaries.length ? <Empty public /> : (
+    <>
+      <section class="hero">
+        <p class="label">League history</p>
+        <h1>Every <span class="accent">Season</span></h1>
+        <p>Every season since {founded}, including the years under earlier league names. Champions, runners-up, regular-season kings and the managers who took home the Sacko.</p>
+      </section>
+
+      <div class="stack">
+        {summaries.map((s) => (
+          <article class="card">
+            <div class="row between mb-4">
+              <h2 class="!mb-0">
+                <a href={`/seasons/${s.season}`} class="text-ink">{s.season}</a>
+                {formerName(s.leagueName) && <span class="muted text-sm font-sans font-normal"> as {formerName(s.leagueName)}</span>}
+              </h2>
+              <span class="row">
+                {!s.finished && <span class="badge warn">In progress</span>}
+                <span class="muted text-sm">{s.numTeams} teams</span>
+                <a class="btn ghost small" href={`/seasons/${s.season}`}>Standings &amp; bracket</a>
+              </span>
+            </div>
+            <div class="grid g4">
+              {s.finished && s.champion ? (
+                <div>
+                  <div class="label">🏆 Champion</div>
+                  <TeamLine name={s.champion.name} logo={s.champion.logo_url} manager={s.champion.manager} managerId={mid(s.season, s.champion.team_key)} sub={record(s.champion)} />
+                </div>
+              ) : (
+                <div><div class="label">Champion</div><span class="muted">To be decided</span></div>
+              )}
+              {s.runnerUp && (
+                <div><div class="label">Runner-up</div><TeamLine name={s.runnerUp.name} logo={s.runnerUp.logo_url} manager={s.runnerUp.manager} managerId={mid(s.season, s.runnerUp.team_key)} /></div>
+              )}
+              {s.regularSeasonChamp && (
+                <div><div class="label">{s.finished ? 'Regular-season #1' : 'Current #1'}</div><TeamLine name={s.regularSeasonChamp.name} logo={s.regularSeasonChamp.logo_url} manager={s.regularSeasonChamp.manager} managerId={mid(s.season, s.regularSeasonChamp.team_key)} sub={record(s.regularSeasonChamp)} /></div>
+              )}
+              {s.sacko ? (
+                <div><div class="label !text-error">Sacko</div><TeamLine name={s.sacko.name} logo={s.sacko.logo_url} manager={s.sacko.manager} managerId={mid(s.season, s.sacko.team_key)} sub={record(s.sacko)} /></div>
+              ) : s.pointsLeader && (
+                <div><div class="label">Points leader</div><TeamLine name={s.pointsLeader.name} logo={s.pointsLeader.logo_url} manager={s.pointsLeader.manager} managerId={mid(s.season, s.pointsLeader.team_key)} sub={`${fmt(s.pointsLeader.pf, 1)} PF`} /></div>
+              )}
+            </div>
+          </article>
+        ))}
+      </div>
+    </>
+  )}
+</Layout>

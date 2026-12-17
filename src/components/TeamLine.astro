@@ -1,0 +1,28 @@
+---
+interface Props {
+  name: string;
+  logo?: string | null;
+  manager?: string;
+  managerId?: string;
+  seed?: number | null;
+  sub?: string;
+  size?: 'sm' | 'md' | 'lg';
+}
+const { name, logo, manager, managerId, seed, sub, size = 'md' } = Astro.props;
+---
+<span class:list={['teamline', size]}>
+  {seed != null && <span class="seed">{seed}</span>}
+  {logo
+    ? <img src={logo} alt="" class="logo" loading="lazy" referrerpolicy="no-referrer" />
+    : <span class="logo ph" aria-hidden="true">{name.trim()[0] ?? '?'}</span>}
+  <span class="min-w-0">
+    <span class="tname">{name}</span>
+    {(manager || sub) && (
+      <span class="tsub">
+        {manager && (managerId ? <a href={`/managers/${managerId}`}>{manager}</a> : manager)}
+        {manager && sub && ' · '}
+        {sub}
+      </span>
+    )}
+  </span>
+</span>

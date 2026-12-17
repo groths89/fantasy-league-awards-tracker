@@ -1,0 +1,69 @@
+---
+import type { BracketRound, PTeam } from '../lib/playoffs.ts';
+import { fmt } from '../lib/awards.ts';
+
+interface Props {
+  rounds: BracketRound[];
+  teams: Map<string, PTeam>;
+  champion?: string | null;
+  /** team_key -> manager id, for links */
+  managerIds?: Map<string, string>;
+  /** Projected bracket ("if the season ended today"): hide scores. */
+  projected?: boolean;
+}
+const { rounds, teams, champion, managerIds, projected = false } = Astro.props;
+const champ = champion ? teams.get(champion) : null;
+const statusLabel = { midevent: 'Live', preevent: 'Upcoming', postevent: 'Final', bye: 'Bye', tbd: '' } as const;
+---
+<div class="bracket" role="list" aria-label="Playoff bracket">
+  {rounds.map((r) => (
+    <section class="round" role="listitem" aria-label={r.name}>
+      <header class="round-head">
+        <span class="label">{r.name}</span>
+        {r.weeks.length > 0 && <span class="muted text-xs">Week{r.weeks.length > 1 ? 's' : ''} {r.weeks.join(' & ')}</span>}
+      </header>
+      <div class="round-games">
+        {r.games.map((g) => (
+          <div class:list={['bgame', g.status]}>
+            {[{ slot: g.top, pts: g.topPts }, { slot: g.bottom, pts: g.bottomPts }].map(({ slot, pts }) => {
+              if (!slot) return <div class="bslot bye"><span class="seed muted">–</span><span class="muted">First-round bye</span></div>;
+              const t = slot.key ? teams.get(slot.key) : null;
+              const won = g.winner && slot.key === g.winner && g.status !== 'bye';
+              const lost = g.winner && slot.key !== g.winner;
+              return (
+                <div class:list={['bslot', { won, lost }]}>
+                  <span class="seed">{slot.seed ?? ''}</span>
+                  {t ? (
+                    <span class="bname" title={`${t.name} (${t.manager})`}>
+                      {managerIds?.get(t.team_key) ? <a href={`/managers/${managerIds.get(t.team_key)}`}>{t.name}</a> : t.name}
+                    </span>
+                  ) : (
+                    <span class="bname muted">TBD{slot.hint && <span class="text-xs"> · {slot.hint}</span>}</span>
+                  )}
+                  {!projected && pts != null && <span class="bpts">{fmt(pts, 2)}</span>}
+                </div>
+              );
+            })}
+            {!projected && g.status !== 'tbd' && g.status !== 'bye' && (
+              <div class:list={['bstatus', { live: g.status === 'midevent' }]}>{statusLabel[g.status]}</div>
+            )}
+          </div>
+        ))}
+      </div>
+    </section>
+  ))}
+  <section class="round champ-col" aria-label="Champion">
+    <header class="round-head"><span class="label">Champion</span></header>
+    <div class="round-games">
+      <div class:list={['champion-card', { decided: champ }]}>
+        <span class="text-3xl" aria-hidden="true">🏆</span>
+        {champ ? (
+          <>
+            <strong class="font-serif text-lg leading-tight">{champ.name}</strong>
+            <span class="muted text-sm">{champ.manager}</span>
+          </>
+        ) : <span class="muted">To be decided</span>}
+      </div>
+    </div>
+  </section>
+</div>

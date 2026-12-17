@@ -1,0 +1,190 @@
+@import "tailwindcss";
+
+@theme {
+  --color-primary: #f06423;
+  --color-primary-container: #ff7738;
+  --color-navy: #121f3c;
+  --color-surface: #0b1323;
+  --color-surface-lowest: #060e1e;
+  --color-surface-low: #0f182c;
+  --color-surface-high: #1a2749;
+  --color-surface-highest: #243257;
+  --color-gold: #f6bc69;
+  --color-ink: #e1e2ec;
+  --color-muted: #c4c6d0;
+  --color-outline: #8d9199;
+  --color-line: #2a3556;
+  --color-error: #ffb4ab;
+  --color-ok: #7fd6a0;
+  --font-sans: 'Space Grotesk', system-ui, sans-serif;
+  --font-serif: 'Playfair Display', Georgia, serif;
+  --radius-DEFAULT: 0.5rem;
+  --animate-ticker: tick 40s linear infinite;
+  @keyframes tick { to { transform: translateX(-100%); } }
+}
+
+@layer base {
+  html { scroll-behavior: smooth; }
+  body { @apply bg-surface text-ink font-sans leading-normal min-h-screen flex flex-col; }
+  main { @apply flex-1 w-full max-w-[1200px] mx-auto px-4 pt-8 pb-16; }
+  a { @apply text-primary-container no-underline hover:underline; }
+  h1, h2, h3 { @apply font-serif tracking-tight leading-tight mb-2; }
+  h1 { @apply text-[clamp(2.25rem,6vw,3.75rem)] font-bold; }
+  h2 { @apply text-3xl font-bold; }
+  h3 { @apply text-xl font-semibold; }
+  h4 { @apply font-semibold mb-1; }
+  p { @apply mb-4; }
+  label { @apply block text-xs tracking-[0.08em] uppercase text-muted mb-1; }
+  select, input[type=text], input[type=password], input[type=number], input[type=datetime-local], input:not([type]), textarea {
+    @apply bg-surface-low text-ink border border-line rounded px-3 py-2 text-sm max-w-full;
+  }
+  input:focus, select:focus, textarea:focus, button:focus-visible, a:focus-visible { @apply outline-2 outline-gold outline-offset-2; }
+  input[type=range] { @apply w-full accent-primary; }
+  table { @apply w-full border-collapse text-sm; }
+  th { @apply text-left text-[0.68rem] tracking-[0.1em] uppercase text-gold px-3 py-2.5 border-b border-line whitespace-nowrap; }
+  td { @apply px-3 py-2.5 border-b border-line/60; }
+  tr:hover td { @apply bg-surface-high/50; }
+  details { @apply bg-surface-low border border-line rounded px-4 py-3; }
+  summary { @apply cursor-pointer font-semibold; }
+  code { @apply bg-surface-lowest px-1.5 py-0.5 rounded text-[0.85em] break-all; }
+  svg text { @apply fill-muted text-[10px]; font-family: inherit; }
+}
+
+@layer components {
+  .muted { @apply text-muted; }
+  .gold { @apply text-gold; }
+  .accent { @apply text-primary italic; }
+  .mono, .label { @apply text-[0.72rem] tracking-[0.12em] uppercase font-semibold; }
+  .label { @apply text-gold; }
+  .pos { @apply text-ok; }
+  .neg { @apply text-error; }
+
+  .btn, button { @apply inline-block bg-primary text-white rounded px-4 py-2 font-bold text-[0.82rem] tracking-wider uppercase cursor-pointer border-0 hover:bg-primary-container hover:no-underline; }
+  .btn.ghost, button.ghost { @apply bg-transparent border border-outline text-ink hover:border-gold hover:text-gold; }
+  button.danger { @apply bg-[#93000a] text-[#ffdad6]; }
+  button.small, .btn.small { @apply px-2.5 py-1 text-[0.7rem]; }
+
+  .card { @apply bg-navy border border-line rounded-lg p-5; }
+  .card.flat { @apply bg-surface-low; }
+  .grid { @apply grid gap-4; }
+  .grid > * { @apply min-w-0; }
+  .g2 { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+  .g3 { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+  .g4 { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+  .row { @apply flex gap-3 items-center flex-wrap; }
+  .between { @apply justify-between; }
+  .stack > * + * { @apply mt-4; }
+
+  .hero { @apply pt-10 pb-6 border-b border-line mb-8; background: radial-gradient(60% 120% at 85% 0%, rgba(240, 100, 35, 0.2), transparent); }
+  .hero .label { @apply mb-3; }
+  .hero p { @apply max-w-[60ch] text-muted text-lg; }
+  .hero p.label { @apply text-gold text-[0.72rem]; }
+
+  .stat .num { @apply text-4xl font-bold text-primary leading-none font-serif; }
+  .stat .num.gold { @apply text-gold; }
+
+  .cat { @apply mt-10 mb-4 flex items-center gap-3; }
+  .cat::after { content: ''; @apply flex-1 h-px bg-line; }
+  .pill { @apply inline-block px-4 py-1.5 rounded-full border border-line bg-navy text-muted text-xs font-semibold tracking-widest uppercase hover:border-primary hover:text-ink hover:no-underline; }
+  .pill.active { @apply bg-primary border-primary text-white; }
+
+  .award { @apply flex flex-col gap-2 relative hover:border-primary/60 transition-colors; }
+  .award .trophy { @apply text-gold text-2xl; }
+  .award .winner { @apply text-xl font-bold leading-tight font-serif; }
+  .award .value { @apply text-primary-container font-bold; }
+  .award.pending { @apply opacity-70 border-dashed bg-surface-low; }
+  .award.feature { @apply border-primary/50 bg-gradient-to-br from-navy to-surface-high; }
+  .recipient { @apply border-t border-line pt-3 mt-1; }
+  .tag { @apply text-[0.65rem] tracking-widest uppercase font-bold px-2 py-0.5 rounded bg-surface-highest text-muted; }
+  .tag.formula { @apply bg-primary/20 text-primary-container; }
+  .tag.votes { @apply bg-gold/20 text-gold; }
+  .tag.override { @apply bg-error/20 text-error; }
+
+  .table-wrap { @apply overflow-x-auto; }
+  .bar { @apply h-2 rounded bg-surface-highest overflow-hidden; }
+  .bar > i { @apply block h-full bg-gradient-to-r from-primary to-gold; }
+
+  .flash { @apply px-4 py-3 rounded border border-gold bg-gold/10 mb-6; }
+  .flash.err { @apply border-error bg-error/10 text-error; }
+
+  .empty { @apply text-center py-16 px-4; }
+  .empty img { @apply w-30 rounded-2xl mb-4 mx-auto; }
+
+  .radio { @apply flex items-center gap-2.5 px-3.5 py-2.5 border border-line rounded mb-2 cursor-pointer normal-case tracking-normal text-[0.95rem] text-ink has-[input:checked]:border-primary has-[input:checked]:bg-primary/10; }
+  .radio input { @apply accent-primary; }
+
+  .badge { @apply inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-navy border border-line text-[0.7rem] font-semibold tracking-wider uppercase; }
+  .badge::before { content: ''; @apply w-[7px] h-[7px] rounded-full bg-outline; }
+  .badge.ok::before { @apply bg-ok; box-shadow: 0 0 6px var(--color-ok); }
+  .badge.warn::before { @apply bg-gold; }
+  .badge.bad::before { @apply bg-error; }
+
+  .navlink { @apply whitespace-nowrap text-muted px-3 py-2 text-[0.78rem] font-semibold tracking-wider uppercase hover:text-ink hover:bg-navy hover:no-underline rounded; }
+  .navlink.member { @apply text-gold/80; }
+  .navsep { @apply w-px h-5 bg-line mx-1.5; }
+  .navlink.active { @apply text-primary rounded-none shadow-[inset_0_-2px_0_var(--color-primary)]; }
+}
+
+@layer components {
+  .teamline { @apply inline-flex items-center gap-2.5 min-w-0 align-middle; }
+  .teamline .logo { @apply size-8 rounded-md object-cover shrink-0 bg-surface-highest; }
+  .teamline.sm .logo { @apply size-6; }
+  .teamline.lg .logo { @apply size-14 rounded-lg; }
+  .teamline .logo.ph { @apply inline-flex items-center justify-center font-serif font-bold text-gold; }
+  .teamline .tname { @apply block font-semibold leading-tight truncate; }
+  .teamline.lg .tname { @apply font-serif text-xl; }
+  .teamline .tsub { @apply block text-xs text-muted truncate; }
+  .seed { @apply inline-flex items-center justify-center min-w-6 h-6 px-1 rounded bg-surface-highest text-gold text-xs font-bold shrink-0; }
+
+  .marker { @apply inline-block min-w-5 text-center font-bold text-primary-container; }
+  .marker.e { @apply text-outline; }
+  .odds { @apply font-semibold tabular-nums; }
+  .n { @apply text-right tabular-nums; }
+  th.n { @apply text-right; }
+
+  .section-title { @apply mt-12 mb-4 flex items-end justify-between gap-3 flex-wrap; }
+  .section-title h2 { @apply mb-0; }
+
+  .seedcard { @apply flex items-center gap-3 bg-navy border border-line rounded-lg px-3 py-2.5; }
+  .seedcard.bye { @apply border-gold/50; }
+  .seedcard.out { @apply bg-surface-low; }
+  .seedcard .seednum { @apply font-serif font-bold text-2xl text-primary w-8 text-center shrink-0; }
+
+  .bracket { @apply flex gap-4 overflow-x-auto pb-2; }
+  .bracket .round { @apply flex flex-col min-w-[190px] flex-1; }
+  .bracket .round-head { @apply flex items-baseline justify-between gap-2 mb-2 px-1; }
+  .bracket .round-games { @apply flex flex-col justify-around flex-1 gap-3; }
+  .bgame { @apply bg-navy border border-line rounded-lg overflow-hidden; }
+  .bgame.midevent { @apply border-primary; }
+  .bgame.tbd, .bgame.preevent { @apply bg-surface-low; }
+  .bslot { @apply flex items-center gap-2 px-2.5 py-2 text-sm; }
+  .bslot + .bslot { @apply border-t border-line; }
+  .bslot .bname { @apply flex-1 min-w-0 truncate; }
+  .bslot .bname a { @apply text-ink; }
+  .bslot .bpts { @apply tabular-nums font-semibold; }
+  .bslot.won { @apply bg-primary/10; }
+  .bslot.won .bname, .bslot.won .bpts { @apply font-bold text-ink; }
+  .bslot.lost { @apply opacity-55; }
+  .bslot.bye { @apply text-xs; }
+  .bstatus { @apply text-[0.62rem] tracking-widest uppercase font-bold text-outline px-2.5 py-1 border-t border-line bg-surface-lowest/60; }
+  .bstatus.live { @apply text-primary-container; }
+  .champ-col { @apply min-w-[150px] max-w-[200px]; }
+  .champion-card { @apply flex flex-col items-center text-center gap-1 border border-dashed border-line rounded-lg p-4; }
+  .champion-card.decided { @apply border-solid border-gold bg-gradient-to-b from-gold/15 to-transparent; }
+
+  .podium { @apply grid gap-4 items-end; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+  .podium .place { @apply bg-navy border border-line rounded-lg p-5 text-center flex flex-col items-center gap-2; }
+  .podium .place.first { @apply border-gold bg-gradient-to-b from-gold/15 to-navy py-8; }
+
+  .gamecard { @apply bg-navy border border-line rounded-lg px-3 py-2; }
+  .gamecard .side { @apply flex items-center justify-between gap-3 py-1; }
+  .gamecard .side.won { @apply font-bold; }
+  .gamecard .side.lost { @apply opacity-60; }
+  .gamecard .pts { @apply tabular-nums font-semibold; }
+  .gamecard .proj { @apply text-xs text-outline tabular-nums; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ticker-text { animation: none !important; padding-left: 1rem !important; }
+  html { scroll-behavior: auto; }
+}
